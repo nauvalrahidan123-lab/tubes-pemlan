@@ -21,6 +21,7 @@ import type {
   UserGameAccountOut,
 } from "@/lib/types";
 import { BracketTree } from "@/components/BracketTree";
+import { exportBracketToPng } from "@/lib/exportBracket";
 import { GameBadge } from "@/components/GameBadge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ConfirmDialog, type Confirmation } from "@/components/ConfirmDialog";
@@ -980,7 +981,26 @@ export default function TournamentDetailPage() {
 
       {/* Tab 1: Bracket & Match */}
       {activeTab === "bracket" ? (
-        <div className="space-y-5">
+        <div className="space-y-4">
+          {matches.length > 0 ? (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() =>
+                  exportBracketToPng({
+                    tournamentName: detail.name,
+                    format: detail.format,
+                    matches,
+                    isTeamTournament,
+                  })
+                }
+                className="btn-secondary px-3.5 py-1.5 text-xs"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download Bracket
+              </button>
+            </div>
+          ) : null}
           <BracketTree
             matches={matches}
             format={detail.format}

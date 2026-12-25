@@ -539,6 +539,23 @@ class SocialService:
             )
         )
         self.social_repo.commit()
+        from models import User
+
+        admin_ids = self.social_repo.db.scalars(
+            select(User.id).where(User.role == "admin", User.is_active.is_(True))
+        ).all()
+        target_label = {
+            "post": "postingan",
+            "comment": "komentar",
+            "user": "pengguna",
+            "match": "match",
+        }.get(target_type, target_type)
+        for aid in admin_ids:
+            if aid != reporter_id:
+                self.notifier.notify(
+                    aid,
+                    f"{reporter.username} melaporkan {target_label} #{target_id}: {reason_clean[:80]}",
+                )
         return self._report_to_dict(report, reporter_username=reporter.username)
 
     def list_reports(

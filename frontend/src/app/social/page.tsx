@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Camera, Flag, Heart, ImagePlus, MessageCircle, MoreHorizontal, Pencil, Search, Share2, Trash2, Trophy, User, Users, X } from "lucide-react";
 import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
@@ -174,6 +175,7 @@ export default function SocialFeedPage() {
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [highlightedPostId, setHighlightedPostId] = useState<number | null>(null);
+  const handledHashPostIdRef = useRef<number | null>(null);
   const [activePost, setActivePost] = useState<PostDetailOut | null>(null);
   const [commentText, setCommentText] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -213,13 +215,82 @@ export default function SocialFeedPage() {
     const match = window.location.hash.match(/^#post-(\d+)$/);
     if (!match) return;
     const targetId = Number(match[1]);
-    const el = document.getElementById(`post-${targetId}`);
-    if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    setHighlightedPostId(targetId);
-    const timer = window.setTimeout(() => setHighlightedPostId(null), 2200);
-    return () => window.clearTimeout(timer);
-  }, [posts.length]);
+    if (handledHashPostIdRef.current === targetId) return;
+    let cancelled = false;
+    let clearHighlightTimer: number | undefined;
+
+    const openTarget = (detail: PostDetailOut) => {
+      if (cancelled) return;
+      handledHashPostIdRef.current = targetId;
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      window.setTimeout(() => {
+        const el = document.getElementById(`post-${targetId}`);
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+        setHighlightedPostId(targetId);
+        setActivePost(detail);
+        clearHighlightTimer = window.setTimeout(() => setHighlightedPostId(null), 3000);
+      }, 150);
+    };
+
+    const existing = document.getElementById(`post-${targetId}`);
+    if (existing) {
+      apiFetch<PostDetailOut>(`/api/posts/${targetId}`)
+        .then(openTarget)
+        .catch(() => {
+          handledHashPostIdRef.current = targetId;
+          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          setError("Postingan tidak ditemukan atau sudah dihapus.");
+        });
+      return () => {
+        cancelled = true;
+        if (clearHighlightTimer) window.clearTimeout(clearHighlightTimer);
+      };
+    }
+
+    // Target is further down: auto-load pages in chronological order until found
+    (async () => {
+      try {
+        const base = gameFilter !== "all" ? `game_id=${gameFilter}&` : "";
+        let loaded = [...posts];
+        let offset = loaded.length;
+        let moreAvailable = hasMore;
+        let found = loaded.some((p) => p.id === targetId);
+        let guard = 0;
+
+        while (!found && moreAvailable && guard < 10 && !cancelled) {
+          const nextPage = await apiFetch<PostOut[]>(
+            `/api/posts?${base}limit=20&offset=${offset}`
+          );
+          if (cancelled) return;
+          const seen = new Set(loaded.map((p) => p.id));
+          const fresh = nextPage.filter((p) => !seen.has(p.id));
+          loaded = [...loaded, ...fresh];
+          offset += nextPage.length;
+          moreAvailable = nextPage.length === 20;
+          found = loaded.some((p) => p.id === targetId);
+          guard += 1;
+        }
+
+        if (cancelled) return;
+        const detail = await apiFetch<PostDetailOut>(`/api/posts/${targetId}`);
+        if (!found && !loaded.some((p) => p.id === detail.id)) {
+          loaded = [...loaded, detail];
+        }
+        setPosts(loaded);
+        setHasMore(moreAvailable);
+        openTarget(detail);
+      } catch {
+        handledHashPostIdRef.current = targetId;
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        setError("Postingan tidak ditemukan atau sudah dihapus.");
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (clearHighlightTimer) window.clearTimeout(clearHighlightTimer);
+    };
+  }, [posts.length, gameFilter, hasMore]);
 
   async function handleLoadMore() {
     if (loadingMore || !hasMore) return;
@@ -482,7 +553,7 @@ export default function SocialFeedPage() {
       });
       setReportTarget(null);
       setReportReason("");
-      setNotice("Laporan berhasil dikirim ke antrean moderasi Admin.");
+      setNotice("Laporan berhasil dikirim.");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal mengirim laporan.");
     }
@@ -744,33 +815,60 @@ export default function SocialFeedPage() {
       </div>
 
       {reportTarget ? (
-        <form onSubmit={handleSubmitReport} className="card space-y-2.5">
-          <div className="text-xs font-semibold text-[#FF858F]">
-            Laporkan {reportTarget.type} #{reportTarget.id}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <input
-              type="text"
-              required
-              minLength={5}
-              maxLength={300}
-              value={reportReason}
-              onChange={(e) => setReportReason(e.target.value)}
-              placeholder="Alasan laporan (5-300 karakter)..."
-              className="input-field flex-1 text-xs"
-            />
-            <button type="submit" className="btn-crimson text-xs">
-              Kirim
-            </button>
-            <button
-              type="button"
-              onClick={() => setReportTarget(null)}
-              className="btn-secondary text-xs"
-            >
-              Batal
-            </button>
-          </div>
-        </form>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Laporkan konten"
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setReportTarget(null);
+          }}
+        >
+          <form
+            onSubmit={handleSubmitReport}
+            className="w-full max-w-md space-y-4 rounded-2xl border border-white/[0.12] bg-[#12151C]/98 p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+              <h2 className="text-sm font-semibold text-[#F4F6F8]">
+                Laporkan {reportTarget.type === "post" ? "Postingan" : "Komentar"} #{reportTarget.id}
+              </h2>
+              <button
+                type="button"
+                aria-label="Tutup"
+                onClick={() => setReportTarget(null)}
+                className="rounded-lg p-1 text-[#9A9FA8] hover:bg-white/[0.08] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <label className="block space-y-1.5">
+              <span className="text-[11px] font-medium text-[#9A9FA8]">Alasan laporan</span>
+              <textarea
+                rows={3}
+                required
+                autoFocus
+                minLength={5}
+                maxLength={300}
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value)}
+                placeholder="Jelaskan alasan laporan (5-300 karakter)..."
+                className="input-field text-xs"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReportTarget(null)}
+                className="btn-secondary px-3.5 py-1.5 text-xs"
+              >
+                Batal
+              </button>
+              <button type="submit" className="btn-crimson px-4 py-1.5 text-xs">
+                Kirim Laporan
+              </button>
+            </div>
+          </form>
+        </div>
       ) : null}
 
       {/* Facebook-style Trigger Bar (Blended) */}
@@ -1392,7 +1490,16 @@ export default function SocialFeedPage() {
                     <MessageCircle className="h-3.5 w-3.5" />
                     <span className="tabular-nums">{p.comments_count}</span>
                   </button>
-                  {user && user.id !== p.author_id ? (
+                  <button
+                    type="button"
+                    title="Bagikan postingan"
+                    aria-label="Bagikan postingan"
+                    onClick={() => void handleSharePost(p.id)}
+                    className="inline-flex items-center gap-1.5 transition-colors hover:text-[#F4F6F8]"
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                  </button>
+                  {user && !isAdmin && user.id !== p.author_id ? (
                     <button
                       type="button"
                       onClick={() => {
@@ -1406,168 +1513,356 @@ export default function SocialFeedPage() {
                     </button>
                   ) : null}
                 </div>
-
-                {/* Inline Comments Drawer Directly Below Post (Blended) */}
-                {isCommentsOpen && activePost ? (
-                  <div className="mt-3 space-y-3 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3.5 backdrop-blur-sm">
-                    <div className="border-b border-white/[0.06] pb-2">
-                      <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
-                        Komentar ({activePost.comments.length})
-                      </span>
-                    </div>
-
-                    <div className={activePost.comments.length > 4 ? "max-h-72 space-y-2 overflow-y-auto" : "space-y-2"}>
-                      {activePost.comments.length === 0 ? (
-                        <p className="text-xs text-[#636A75]">Belum ada komentar.</p>
-                      ) : (
-                        activePost.comments.map((c) => (
-                          <div
-                            key={c.id}
-                            className="rounded-lg border border-white/[0.06] bg-white/[0.035] p-2.5 text-xs"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <Link
-                                href={`/profile/${c.author_id}`}
-                                className="inline-flex items-center gap-2 font-semibold text-[#F4F6F8] hover:underline"
-                              >
-                                <UserAvatar
-                                  username={c.author_username}
-                                  avatarUrl={c.author_avatar_url}
-                                  size="xs"
-                                />
-                                <span>@{c.author_username}</span>
-                              </Link>
-                              <div className="flex items-center gap-2">
-                                {user && user.id !== c.author_id ? (
-                                  <button
-                                    type="button"
-                                    aria-label="Laporkan komentar"
-                                    onClick={() => {
-                                      setReportTarget({ type: "comment", id: c.id });
-                                      setReportReason("");
-                                    }}
-                                    className="text-[#636A75] transition-colors hover:text-[#FF858F]"
-                                  >
-                                    <Flag className="h-3 w-3" />
-                                  </button>
-                                ) : null}
-                                {user && (user.id === c.author_id || isAdmin) ? (
-                                  <div className="relative">
-                                    <button
-                                      type="button"
-                                      aria-label="Menu komentar"
-                                      onClick={() =>
-                                        setOpenMenuCommentId((prev) => (prev === c.id ? null : c.id))
-                                      }
-                                      className="rounded-full p-1 text-[#9A9FA8] transition-colors hover:bg-white/[0.08] hover:text-white"
-                                    >
-                                      <MoreHorizontal className="h-3.5 w-3.5" />
-                                    </button>
-                                    {openMenuCommentId === c.id ? (
-                                      <>
-                                        <div
-                                          className="fixed inset-0 z-20"
-                                          onClick={() => setOpenMenuCommentId(null)}
-                                        />
-                                        <div className="absolute bottom-full right-0 z-30 mb-1.5 w-40 overflow-hidden rounded-xl border border-white/[0.12] bg-[#161922]/98 p-1 text-xs shadow-2xl backdrop-blur-xl">
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setOpenMenuCommentId(null);
-                                              setEditingComment({
-                                                id: c.id,
-                                                postId: activePost.id,
-                                                content: c.content,
-                                              });
-                                            }}
-                                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[#E2E8F0] hover:bg-white/[0.08]"
-                                          >
-                                            <Pencil className="h-3 w-3 text-[#9A9FA8]" />
-                                            Edit Komentar
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setOpenMenuCommentId(null);
-                                              setConfirm({
-                                                title: "Hapus komentar?",
-                                                body: "Komentar ini akan dihapus permanen.",
-                                                action: "Hapus",
-                                                run: () => void handleDeleteComment(activePost.id, c.id),
-                                              });
-                                            }}
-                                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[#FF858F] hover:bg-[#FF4655]/15"
-                                          >
-                                            <Trash2 className="h-3 w-3" />
-                                            Hapus Komentar
-                                          </button>
-                                        </div>
-                                      </>
-                                    ) : null}
-                                  </div>
-                                ) : null}
-                              </div>
-                            </div>
-                            {editingComment?.id === c.id ? (
-                              <form onSubmit={handleSaveCommentEdit} className="mt-2 flex gap-1.5">
-                                <input
-                                  type="text"
-                                  required
-                                  autoFocus
-                                  maxLength={500}
-                                  value={editingComment.content}
-                                  onChange={(e) =>
-                                    setEditingComment((prev) =>
-                                      prev ? { ...prev, content: e.target.value } : null
-                                    )
-                                  }
-                                  className="flex-1 rounded-lg border border-white/[0.14] bg-white/[0.06] px-2.5 py-1 text-xs text-[#F4F6F8] focus:border-white/[0.28] focus:outline-none"
-                                />
-                                <button
-                                  type="submit"
-                                  disabled={savingCommentEdit || !editingComment.content.trim()}
-                                  className="btn-primary shrink-0 px-2.5 py-1 text-[11px] disabled:opacity-50"
-                                >
-                                  {savingCommentEdit ? "..." : "Simpan"}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingComment(null)}
-                                  className="btn-secondary shrink-0 px-2.5 py-1 text-[11px]"
-                                >
-                                  Batal
-                                </button>
-                              </form>
-                            ) : (
-                              <p className="mt-1 text-[#CBD2DC]">{c.content}</p>
-                            )}
-                          </div>
-                        ))
-                      )}
-                    </div>
-
-                    {user ? (
-                      <form onSubmit={handleAddComment} className="flex gap-2 pt-1">
-                        <input
-                          type="text"
-                          required
-                          value={commentText}
-                          onChange={(e) => setCommentText(e.target.value)}
-                          placeholder="Tulis komentar..."
-                          className="flex-1 rounded-full border border-white/[0.1] bg-white/[0.04] px-3.5 py-1.5 text-xs text-[#F4F6F8] placeholder-[#636A75] focus:border-white/[0.22] focus:outline-none"
-                        />
-                        <button type="submit" className="btn-primary shrink-0 px-3 text-xs">
-                          Kirim
-                        </button>
-                      </form>
-                    ) : null}
-                  </div>
-                ) : null}
               </article>
             );
           })
         )}
       </div>
+
+      {/* Facebook-style Post & Comment Popup Modal */}
+      {activePost && typeof document !== "undefined" ? createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Postingan @${activePost.author_username}`}
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) {
+              setActivePost(null);
+              setOpenMenuCommentId(null);
+              setEditingComment(null);
+            }
+          }}
+        >
+          <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/[0.12] bg-[#12151C] shadow-2xl">
+            {/* Modal Header */}
+            <div className="relative flex shrink-0 items-center justify-center border-b border-white/[0.08] px-6 py-4">
+              <h2 className="truncate px-8 text-base font-semibold text-[#F4F6F8]">
+                Postingan @{activePost.author_username}
+              </h2>
+              <button
+                type="button"
+                aria-label="Tutup postingan"
+                onClick={() => {
+                  setActivePost(null);
+                  setOpenMenuCommentId(null);
+                  setEditingComment(null);
+                }}
+                className="absolute right-4 rounded-full bg-white/[0.06] p-1.5 text-[#9A9FA8] transition-colors hover:bg-white/[0.12] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Scrollable Post + Comments Body */}
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+              {/* Author */}
+              <div className="flex items-center gap-3">
+                <Link
+                  href={`/profile/${activePost.author_id}`}
+                  onClick={() => setActivePost(null)}
+                  className="shrink-0"
+                >
+                  <UserAvatar
+                    username={activePost.author_username}
+                    avatarUrl={activePost.author_avatar_url}
+                    size="md"
+                  />
+                </Link>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2 text-sm">
+                    <Link
+                      href={`/profile/${activePost.author_id}`}
+                      onClick={() => setActivePost(null)}
+                      className="font-semibold text-[#F4F6F8] hover:underline"
+                    >
+                      @{activePost.author_username}
+                    </Link>
+                    {formatPostTime(activePost.created_at) ? (
+                      <span className="text-xs text-[#636A75]">
+                        · {formatPostTime(activePost.created_at)}
+                      </span>
+                    ) : null}
+                  </div>
+                  {activePost.game_name ? (
+                    <div className="mt-0.5 text-[11px] text-[#636A75]">
+                      {activePost.game_name}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Post Content & Tags */}
+              {(() => {
+                const parsed = parsePostContent(activePost.content);
+                return (
+                  <div className="space-y-2.5">
+                    {parsed.text ? (
+                      <p className="whitespace-pre-line text-sm leading-relaxed text-[#E2E8F0]">
+                        {parsed.text}
+                      </p>
+                    ) : null}
+                    {parsed.tags.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {parsed.tags.map((tag) => (
+                          <Link
+                            key={`${tag.kind}-${tag.id}`}
+                            href={tagHref(tag)}
+                            onClick={() => setActivePost(null)}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                              tag.kind === "user"
+                                ? "border-[#60A5FA]/30 bg-[#60A5FA]/10 text-[#BFDBFE]"
+                                : tag.kind === "team"
+                                  ? "border-[#34D399]/30 bg-[#34D399]/10 text-[#A7F3D0]"
+                                  : "border-[#FBBF24]/30 bg-[#FBBF24]/10 text-[#FDE68A]"
+                            }`}
+                          >
+                            {tag.kind === "user" ? (
+                              <User className="h-3 w-3" />
+                            ) : tag.kind === "team" ? (
+                              <Users className="h-3 w-3" />
+                            ) : (
+                              <Trophy className="h-3 w-3" />
+                            )}
+                            <span>{tag.kind === "user" ? `@${tag.label}` : tag.label}</span>
+                          </Link>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })()}
+
+              {/* Post Media */}
+              {(() => {
+                const modalMedia = resolvePostImageUrl(activePost.image_url);
+                if (!modalMedia) return null;
+                if (isVideoUrl(modalMedia)) {
+                  return <SocialVideoPlayer src={modalMedia} />;
+                }
+                return (
+                  <div
+                    onClick={() => setLightboxImage(modalMedia)}
+                    className="relative cursor-zoom-in overflow-hidden rounded-xl border border-white/[0.08] bg-[#0B0D14]"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={modalMedia}
+                      alt=""
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-xl"
+                    />
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={modalMedia}
+                      alt={`Lampiran dari @${activePost.author_username}`}
+                      className="relative z-10 mx-auto max-h-[420px] w-auto max-w-full object-contain"
+                    />
+                  </div>
+                );
+              })()}
+
+              {/* Stats Row */}
+              <div className="flex items-center gap-5 border-y border-white/[0.07] py-2.5 font-mono text-xs text-[#9A9FA8]">
+                <button
+                  type="button"
+                  onClick={() => void handleToggleLike(activePost)}
+                  className={`inline-flex items-center gap-1.5 transition-colors ${
+                    activePost.liked_by_me ? "text-[#FF4655]" : "hover:text-white"
+                  }`}
+                >
+                  <Heart className="h-3.5 w-3.5" />
+                  <span className="tabular-nums">{activePost.likes_count}</span>
+                </button>
+                <span className="inline-flex items-center gap-1.5">
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  <span className="tabular-nums">{activePost.comments.length} komentar</span>
+                </span>
+                <button
+                  type="button"
+                  title="Bagikan postingan"
+                  aria-label="Bagikan postingan"
+                  onClick={() => void handleSharePost(activePost.id)}
+                  className="inline-flex items-center gap-1.5 transition-colors hover:text-white"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {/* Comments List */}
+              <div className="space-y-2.5">
+                {activePost.comments.length === 0 ? (
+                  <p className="py-4 text-center text-xs text-[#636A75]">
+                    Belum ada komentar. Jadilah yang pertama berkomentar!
+                  </p>
+                ) : (
+                  activePost.comments.map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex items-start gap-2.5 text-xs"
+                    >
+                      <Link
+                        href={`/profile/${c.author_id}`}
+                        onClick={() => setActivePost(null)}
+                        className="mt-0.5 shrink-0"
+                      >
+                        <UserAvatar
+                          username={c.author_username}
+                          avatarUrl={c.author_avatar_url}
+                          size="sm"
+                        />
+                      </Link>
+                      <div className="min-w-0 flex-1 rounded-2xl border border-white/[0.06] bg-white/[0.04] px-3.5 py-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <Link
+                            href={`/profile/${c.author_id}`}
+                            onClick={() => setActivePost(null)}
+                            className="font-semibold text-[#F4F6F8] hover:underline"
+                          >
+                            @{c.author_username}
+                          </Link>
+                          <div className="flex items-center gap-2">
+                            {user && !isAdmin && user.id !== c.author_id ? (
+                              <button
+                                type="button"
+                                aria-label="Laporkan komentar"
+                                onClick={() => {
+                                  setReportTarget({ type: "comment", id: c.id });
+                                  setReportReason("");
+                                }}
+                                className="text-[#636A75] transition-colors hover:text-[#FF858F]"
+                              >
+                                <Flag className="h-3 w-3" />
+                              </button>
+                            ) : null}
+                            {user && (user.id === c.author_id || isAdmin) ? (
+                              <div className="relative">
+                                <button
+                                  type="button"
+                                  aria-label="Menu komentar"
+                                  onClick={() =>
+                                    setOpenMenuCommentId((prev) => (prev === c.id ? null : c.id))
+                                  }
+                                  className="rounded-full p-1 text-[#9A9FA8] transition-colors hover:bg-white/[0.08] hover:text-white"
+                                >
+                                  <MoreHorizontal className="h-3.5 w-3.5" />
+                                </button>
+                                {openMenuCommentId === c.id ? (
+                                  <>
+                                    <div
+                                      className="fixed inset-0 z-20"
+                                      onClick={() => setOpenMenuCommentId(null)}
+                                    />
+                                    <div className="absolute bottom-full right-0 z-30 mb-1.5 w-40 overflow-hidden rounded-xl border border-white/[0.12] bg-[#161922]/98 p-1 text-xs shadow-2xl">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenMenuCommentId(null);
+                                          setEditingComment({
+                                            id: c.id,
+                                            postId: activePost.id,
+                                            content: c.content,
+                                          });
+                                        }}
+                                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[#E2E8F0] hover:bg-white/[0.08]"
+                                      >
+                                        <Pencil className="h-3 w-3 text-[#9A9FA8]" />
+                                        Edit Komentar
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenMenuCommentId(null);
+                                          setConfirm({
+                                            title: "Hapus komentar?",
+                                            body: "Komentar ini akan dihapus permanen.",
+                                            action: "Hapus",
+                                            run: () => void handleDeleteComment(activePost.id, c.id),
+                                          });
+                                        }}
+                                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[#FF858F] hover:bg-[#FF4655]/15"
+                                      >
+                                        <Trash2 className="h-3 w-3" />
+                                        Hapus Komentar
+                                      </button>
+                                    </div>
+                                  </>
+                                ) : null}
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+                        {editingComment?.id === c.id ? (
+                          <form onSubmit={handleSaveCommentEdit} className="mt-2 flex gap-1.5">
+                            <input
+                              type="text"
+                              required
+                              autoFocus
+                              maxLength={500}
+                              value={editingComment.content}
+                              onChange={(e) =>
+                                setEditingComment((prev) =>
+                                  prev ? { ...prev, content: e.target.value } : null
+                                )
+                              }
+                              className="flex-1 rounded-lg border border-white/[0.14] bg-white/[0.06] px-2.5 py-1 text-xs text-[#F4F6F8] focus:border-white/[0.28] focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              disabled={savingCommentEdit || !editingComment.content.trim()}
+                              className="btn-primary shrink-0 px-2.5 py-1 text-[11px] disabled:opacity-50"
+                            >
+                              {savingCommentEdit ? "..." : "Simpan"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingComment(null)}
+                              className="btn-secondary shrink-0 px-2.5 py-1 text-[11px]"
+                            >
+                              Batal
+                            </button>
+                          </form>
+                        ) : (
+                          <p className="mt-1 whitespace-pre-line break-words text-[#CBD2DC]">
+                            {c.content}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* Sticky Bottom Comment Composer */}
+            {user ? (
+              <form
+                onSubmit={handleAddComment}
+                className="flex shrink-0 items-center gap-2.5 border-t border-white/[0.08] bg-[#12151C] px-6 py-3.5"
+              >
+                <UserAvatar username={user.username} avatarUrl={user.avatar_url} size="sm" />
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  placeholder="Tulis komentar..."
+                  className="flex-1 rounded-full border border-white/[0.1] bg-white/[0.04] px-4 py-2 text-xs text-[#F4F6F8] placeholder-[#636A75] focus:border-white/[0.24] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!commentText.trim()}
+                  className="btn-primary shrink-0 rounded-full px-4 py-2 text-xs disabled:opacity-45"
+                >
+                  Kirim
+                </button>
+              </form>
+            ) : null}
+          </div>
+        </div>,
+        document.body
+      ) : null}
 
       {hasMore && !searchQuery.trim() ? (
         <div className="flex justify-center">

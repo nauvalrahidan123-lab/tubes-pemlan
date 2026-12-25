@@ -349,15 +349,17 @@ export default function UserProfilePage() {
                 >
                   {profile.is_following ? "Mengikuti" : "Follow"}
                 </button>
-                <button
-                  type="button"
-                  title="Laporkan pengguna"
-                  aria-label="Laporkan pengguna"
-                  onClick={() => setShowReportUser((v) => !v)}
-                  className="rounded-lg border border-white/[0.1] bg-white/[0.03] p-2 text-[#9A9FA8] transition-colors hover:border-[#FF4655]/40 hover:text-[#FF858F]"
-                >
-                  <Flag className="h-3.5 w-3.5" />
-                </button>
+                {user.role !== "admin" ? (
+                  <button
+                    type="button"
+                    title="Laporkan pengguna"
+                    aria-label="Laporkan pengguna"
+                    onClick={() => setShowReportUser((v) => !v)}
+                    className="rounded-lg border border-white/[0.1] bg-white/[0.03] p-2 text-[#9A9FA8] transition-colors hover:border-[#FF4655]/40 hover:text-[#FF858F]"
+                  >
+                    <Flag className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
               </>
             ) : null}
           </div>

@@ -310,21 +310,22 @@ export default function UserProfilePage() {
               ) : null}
             </div>
             <div className="min-w-0 pt-0.5">
-              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                 <h1 className="text-xl font-semibold tracking-tight text-[#F4F6F8]">
                   {profile.display_name || profile.username}
                 </h1>
+                {profile.role === "admin" ? (
+                  <span className="rounded-full border border-[#FF4655]/35 bg-[#FF4655]/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#FF858F]">
+                    Admin
+                  </span>
+                ) : null}
                 {profile.favorite_game_name ? (
                   <span className="text-xs text-[#9A9FA8]">{profile.favorite_game_name}</span>
                 ) : null}
               </div>
               <div className="mt-0.5 text-xs text-[#636A75]">
                 @{profile.username}
-                {profile.role === "admin"
-                  ? " · Admin"
-                  : profile.is_organizer
-                    ? " · Organizer"
-                    : ""}
+                {profile.role !== "admin" && profile.is_organizer ? " · Organizer" : ""}
               </div>
               {profile.bio ? (
                 <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-[#CBD2DC]">

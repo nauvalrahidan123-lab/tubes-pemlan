@@ -1,16 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { Search } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type {
   AuditLogOut,
-  AuditSummaryOut,
   ContentReportOut,
   DashboardOut,
   UserOut,
 } from "@/lib/types";
+import { ConfirmDialog, type Confirmation } from "@/components/ConfirmDialog";
 import { StatusBadge } from "@/components/StatusBadge";
+import { Toast } from "@/components/Toast";
+import { UserAvatar } from "@/components/UserAvatar";
+
+type AdminTab = "reports" | "users" | "audit";
+type UserStatusFilter = "all" | "active" | "suspended";
 
 function formatAuditDetails(details?: Record<string, unknown> | null) {
   if (!details) return "-";
@@ -39,20 +46,32 @@ function formatAuditDetails(details?: Record<string, unknown> | null) {
   return parts.join(" · ");
 }
 
+function reportTargetHref(targetType: string, targetId: number): string | null {
+  if (targetType === "user") return `/profile/${targetId}`;
+  if (targetType === "post") return `/social#post-${targetId}`;
+  return null;
+}
+
 export default function DashboardPage() {
   const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+
+  const [tab, setTab] = useState<AdminTab>("reports");
   const [dashboard, setDashboard] = useState<DashboardOut | null>(null);
-  const [summary, setSummary] = useState<AuditSummaryOut | null>(null);
   const [history, setHistory] = useState<AuditLogOut[]>([]);
+  const [onlyErrors, setOnlyErrors] = useState(false);
+
   const [reports, setReports] = useState<ContentReportOut[]>([]);
   const [reportFilter, setReportFilter] = useState<string>("open");
+  const [openReportsCount, setOpenReportsCount] = useState<number>(0);
+
   const [users, setUsers] = useState<UserOut[]>([]);
   const [userQuery, setUserQuery] = useState<string>("");
+  const [userStatusFilter, setUserStatusFilter] = useState<UserStatusFilter>("all");
+
+  const [confirm, setConfirm] = useState<Confirmation | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const isAdmin = user?.role === "admin";
-  const isAllowed = isAdmin;
 
   const loadReports = useCallback(async () => {
     if (!isAdmin) return;
@@ -60,27 +79,44 @@ export default function DashboardPage() {
       const qs = reportFilter === "all" ? "" : `?status=${reportFilter}`;
       const list = await apiFetch<ContentReportOut[]>(`/api/admin/reports${qs}`);
       setReports(list);
+      if (reportFilter === "open") {
+        setOpenReportsCount(list.length);
+      } else {
+        const openList = await apiFetch<ContentReportOut[]>("/api/admin/reports?status=open").catch(
+          () => []
+        );
+        setOpenReportsCount(openList.length);
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memuat antrean laporan.");
     }
   }, [isAdmin, reportFilter]);
 
+  const loadAudit = useCallback(async () => {
+    if (!isAdmin) return;
+    try {
+      const h = await apiFetch<AuditLogOut[]>("/api/audit/history?limit=200");
+      setHistory(h);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal memuat audit log.");
+    }
+  }, [isAdmin]);
+
   useEffect(() => {
-    if (!isAllowed) return;
-    Promise.all([
-      apiFetch<DashboardOut>("/api/dashboard"),
-      isAdmin ? apiFetch<AuditSummaryOut>("/api/audit/summary") : Promise.resolve(null),
-      apiFetch<AuditLogOut[]>("/api/audit/history?limit=25"),
-    ])
-      .then(([d, s, h]) => {
-        setDashboard(d);
-        setSummary(s);
-        setHistory(h);
-      })
+    if (!isAdmin) return;
+    apiFetch<DashboardOut>("/api/dashboard")
+      .then((d) => setDashboard(d))
       .catch((err) => {
         setError(err instanceof ApiError ? err.message : "Gagal memuat dashboard.");
       });
-  }, [isAllowed, isAdmin]);
+    void loadAudit();
+  }, [isAdmin, loadAudit]);
+
+  useEffect(() => {
+    if (isAdmin && tab === "audit") {
+      void loadAudit();
+    }
+  }, [isAdmin, tab, loadAudit]);
 
   const loadUsers = useCallback(
     async (search = "") => {
@@ -120,15 +156,11 @@ export default function DashboardPage() {
         body: JSON.stringify({ is_active: nextActive }),
       });
       setNotice(
-        nextActive
-          ? `Akun @${target.username} berhasil diaktifkan kembali.`
-          : `Akun @${target.username} berhasil di-suspend.`
+        `Akun @${target.username} berhasil ${nextActive ? "diaktifkan kembali" : "disuspend"}.`
       );
-      await loadUsers(userQuery);
-      const updatedHistory = await apiFetch<AuditLogOut[]>("/api/audit/history?limit=25");
-      setHistory(updatedHistory);
+      await Promise.all([loadUsers(userQuery), loadAudit()]);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal memperbarui status user.");
+      setError(err instanceof ApiError ? err.message : "Gagal mengubah status user.");
     }
   }
 
@@ -140,14 +172,30 @@ export default function DashboardPage() {
         method: "PATCH",
         body: JSON.stringify({ status }),
       });
-      setNotice(`Laporan #${reportId} ditandai ${status}.`);
-      await loadReports();
+      setNotice(`Laporan #${reportId} ditandai ${status === "resolved" ? "selesai" : "ditolak"}.`);
+      await Promise.all([loadReports(), loadAudit()]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memperbarui laporan.");
     }
   }
 
-  if (!isAllowed) {
+  const visibleUsers = useMemo(() => {
+    if (userStatusFilter === "all") return users;
+    return users.filter((u) =>
+      userStatusFilter === "active" ? u.is_active !== false : u.is_active === false
+    );
+  }, [users, userStatusFilter]);
+
+  const errorAuditCount = useMemo(
+    () => history.filter((l) => l.status_code >= 400).length,
+    [history]
+  );
+
+  const visibleAudit = useMemo(() => {
+    return onlyErrors ? history.filter((l) => l.status_code >= 400) : history;
+  }, [history, onlyErrors]);
+
+  if (!isAdmin) {
     return (
       <div className="mx-auto max-w-lg">
         <div className="surface-panel p-8 text-center text-sm text-[#9A9FA8]">
@@ -158,210 +206,296 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="space-y-6">
-      {notice ? (
-        <div className="rounded-md border border-[#34D399]/30 bg-[#34D399]/[0.08] px-4 py-3 text-sm text-[#A7F3D0]">
-          {notice}
-        </div>
-      ) : null}
-      {error ? (
-        <div
-          role="alert"
-          className="rounded-md border border-[#FF4655]/40 bg-[#FF4655]/10 px-4 py-3 text-sm text-[#FF858F]"
-        >
-          {error}
-        </div>
-      ) : null}
+    <div className="space-y-5">
+      <div className="pointer-events-none fixed right-4 top-20 z-[100] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2">
+        <Toast type="success" message={notice} onClose={setNotice} />
+        <Toast type="error" message={error} onClose={setError} />
+      </div>
 
-      {dashboard ? (
-        <div className="surface-panel grid grid-cols-2 divide-y divide-white/[0.08] overflow-hidden sm:auto-cols-fr sm:grid-flow-col sm:divide-x sm:divide-y-0">
-          {isAdmin ? (
-            <div className="px-5 py-4">
-              <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
-                Total Users
-              </div>
-              <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#F4F6F8]">
-                {dashboard.users}
-              </div>
-            </div>
-          ) : null}
-          <div className="px-5 py-4">
-            <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
-              Turnamen
-            </div>
-            <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#F4F6F8]">
-              {dashboard.tournaments}
-            </div>
-          </div>
-          <div className="px-5 py-4">
-            <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
-              Pendaftaran
-            </div>
-            <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#F4F6F8]">
-              {dashboard.registrations}
-            </div>
-          </div>
-          {isAdmin ? (
-            <div className="px-5 py-4">
-              <div className="font-mono text-[11px] uppercase tracking-wider text-[#636A75]">
-                Audit Requests
-              </div>
-              <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#FBBF24]">
-                {summary?.total_requests ?? 0}
-              </div>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      <ConfirmDialog value={confirm} onClose={() => setConfirm(null)} />
 
-      {isAdmin ? (
-        <div className="surface-panel overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-5 py-3">
-            <h2 className="text-sm font-semibold text-[#F4F6F8]">
-              Antrean Laporan Pelanggaran ({reports.length})
+      {/* Top 4-Col KPI Strip */}
+      <div className="grid grid-cols-2 divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+        <div className="px-5 py-4">
+          <div className="text-[11px] font-medium text-[#636A75]">Total Pengguna</div>
+          <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#F4F6F8]">
+            {dashboard?.users ?? "-"}
+          </div>
+        </div>
+        <div className="px-5 py-4">
+          <div className="text-[11px] font-medium text-[#636A75]">Turnamen</div>
+          <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#F4F6F8]">
+            {dashboard?.tournaments ?? "-"}
+          </div>
+        </div>
+        <div className="px-5 py-4">
+          <div className="text-[11px] font-medium text-[#636A75]">Pendaftaran</div>
+          <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#F4F6F8]">
+            {dashboard?.registrations ?? "-"}
+          </div>
+        </div>
+        <div className="px-5 py-4">
+          <div className="text-[11px] font-medium text-[#636A75]">Laporan Open</div>
+          <div
+            className={`mt-1 font-mono text-2xl font-semibold tabular-nums ${
+              openReportsCount > 0 ? "text-[#FBBF24]" : "text-[#F4F6F8]"
+            }`}
+          >
+            {openReportsCount}
+          </div>
+        </div>
+      </div>
+
+      {/* Underline Navigation Tabs */}
+      <nav className="flex gap-6 border-b border-white/[0.08] px-1">
+        {(
+          [
+            { key: "reports", label: "Laporan", count: openReportsCount },
+            { key: "users", label: "Pengguna", count: users.length },
+            { key: "audit", label: "Audit Log", count: visibleAudit.length },
+          ] as const
+        ).map((item) => {
+          const active = tab === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setTab(item.key)}
+              className={`border-b-2 pb-3 text-xs font-medium transition-colors ${
+                active
+                  ? "border-[#F4F6F8] text-[#F4F6F8]"
+                  : "border-transparent text-[#636A75] hover:text-[#CBD2DC]"
+              }`}
+            >
+              {item.label}
+              <span
+                className={`ml-1.5 font-mono text-[11px] ${
+                  item.key === "reports" && item.count > 0
+                    ? "text-[#FBBF24]"
+                    : "text-[#636A75]"
+                }`}
+              >
+                {item.count}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* TAB: LAPORAN */}
+      {tab === "reports" ? (
+        <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-5 py-3">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
+              Antrean Laporan ({reports.length})
             </h2>
             <select
+              aria-label="Filter status laporan"
               value={reportFilter}
               onChange={(e) => setReportFilter(e.target.value)}
               className="input-field w-auto py-1 text-xs"
             >
               <option value="open">Open</option>
-              <option value="resolved">Resolved</option>
-              <option value="dismissed">Dismissed</option>
+              <option value="resolved">Selesai</option>
+              <option value="dismissed">Ditolak</option>
               <option value="all">Semua</option>
             </select>
           </div>
           {reports.length === 0 ? (
-            <div className="p-6 text-center text-xs text-[#636A75]">
+            <div className="p-10 text-center text-xs text-[#636A75]">
               Tidak ada laporan pada status ini.
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left font-mono text-xs tabular-nums">
-                <thead className="border-b border-white/[0.06] bg-white/[0.015] text-[10px] uppercase tracking-wider text-[#636A75]">
+              <table className="w-full text-left text-xs tabular-nums">
+                <thead className="border-b border-white/[0.06] bg-white/[0.015] text-[11px] font-medium text-[#636A75]">
                   <tr>
-                    <th className="px-4 py-2.5">ID</th>
-                    <th className="px-4 py-2.5">Target</th>
-                    <th className="px-4 py-2.5">Pelapor</th>
-                    <th className="px-4 py-2.5">Alasan</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5 text-right">Aksi</th>
+                    <th className="px-4 py-3">ID</th>
+                    <th className="px-4 py-3">Target</th>
+                    <th className="px-4 py-3">Pelapor</th>
+                    <th className="px-4 py-3">Alasan</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.05]">
-                  {reports.map((rep) => (
-                    <tr key={rep.id} className="hover:bg-white/[0.02]">
-                      <td className="px-4 py-2.5 text-[#636A75]">#{rep.id}</td>
-                      <td className="px-4 py-2.5 text-[#F4F6F8]">
-                        {rep.target_type} #{rep.target_id}
-                      </td>
-                      <td className="px-4 py-2.5 text-[#9A9FA8]">@{rep.reporter_username}</td>
-                      <td className="max-w-xs truncate px-4 py-2.5 font-sans text-[#D4D8DF]">
-                        {rep.reason}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <StatusBadge status={rep.status} />
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        {rep.status === "open" ? (
-                          <div className="inline-flex gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => void handleResolveReport(rep.id, "resolved")}
-                              className="btn-primary px-2 py-1 text-[10px]"
-                            >
-                              Resolve
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleResolveReport(rep.id, "dismissed")}
-                              className="btn-secondary px-2 py-1 text-[10px]"
-                            >
-                              Dismiss
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-[10px] text-[#636A75]">
-                            {rep.resolver_username ? `oleh @${rep.resolver_username}` : "-"}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {reports.map((rep) => {
+                    const targetHref = reportTargetHref(rep.target_type, rep.target_id);
+                    return (
+                      <tr key={rep.id} className="transition-colors hover:bg-white/[0.025]">
+                        <td className="px-4 py-3 font-mono text-[#636A75]">#{rep.id}</td>
+                        <td className="px-4 py-3 font-mono text-[#F4F6F8]">
+                          {targetHref ? (
+                            <Link href={targetHref} className="text-[#93C5FD] hover:underline">
+                              {rep.target_type} #{rep.target_id}
+                            </Link>
+                          ) : (
+                            <span>
+                              {rep.target_type} #{rep.target_id}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-[#9A9FA8]">
+                          <Link
+                            href={`/profile/${rep.reporter_id}`}
+                            className="hover:text-white hover:underline"
+                          >
+                            @{rep.reporter_username}
+                          </Link>
+                        </td>
+                        <td className="max-w-xs truncate px-4 py-3 text-[#D4D8DF]">
+                          {rep.reason}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge status={rep.status} />
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {rep.status === "open" ? (
+                            <div className="inline-flex gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void handleResolveReport(rep.id, "resolved")}
+                                className="btn-primary px-2.5 py-1 text-[11px]"
+                              >
+                                Selesai
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleResolveReport(rep.id, "dismissed")}
+                                className="btn-secondary px-2.5 py-1 text-[11px]"
+                              >
+                                Tolak
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-[#636A75]">
+                              {rep.resolver_username ? `oleh @${rep.resolver_username}` : "-"}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
-        </div>
+        </section>
       ) : null}
 
-      {isAdmin ? (
-        <div className="surface-panel overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-5 py-3">
-            <h2 className="text-sm font-semibold text-[#F4F6F8]">
-              Manajemen User ({users.length})
-            </h2>
+      {/* TAB: PENGGUNA */}
+      {tab === "users" ? (
+        <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] px-5 py-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ["all", "Semua"],
+                  ["active", "Aktif"],
+                  ["suspended", "Suspended"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setUserStatusFilter(key)}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    userStatusFilter === key
+                      ? "border-white/[0.22] bg-white/[0.1] text-[#F4F6F8]"
+                      : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:text-white"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <form onSubmit={handleSearchUsers} className="flex items-center gap-2">
-              <input
-                type="text"
-                value={userQuery}
-                onChange={(e) => setUserQuery(e.target.value)}
-                placeholder="Cari username / email..."
-                className="input-field w-48 py-1 text-xs"
-              />
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
+                <input
+                  type="text"
+                  value={userQuery}
+                  onChange={(e) => setUserQuery(e.target.value)}
+                  placeholder="Cari username atau email..."
+                  className="input-field w-56 py-1 pl-9 text-xs"
+                />
+              </div>
               <button type="submit" className="btn-secondary px-3 py-1 text-xs">
                 Cari
               </button>
             </form>
           </div>
-          {users.length === 0 ? (
-            <div className="p-6 text-center text-xs text-[#636A75]">
-              Tidak ada user yang cocok.
+          {visibleUsers.length === 0 ? (
+            <div className="p-10 text-center text-xs text-[#636A75]">
+              Tidak ada pengguna yang cocok.
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left font-mono text-xs tabular-nums">
-                <thead className="border-b border-white/[0.06] bg-white/[0.015] text-[10px] uppercase tracking-wider text-[#636A75]">
+              <table className="w-full text-left text-xs tabular-nums">
+                <thead className="border-b border-white/[0.06] bg-white/[0.015] text-[11px] font-medium text-[#636A75]">
                   <tr>
-                    <th className="px-4 py-2.5">ID</th>
-                    <th className="px-4 py-2.5">Username</th>
-                    <th className="px-4 py-2.5">Email</th>
-                    <th className="px-4 py-2.5">Role</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5 text-right">Aksi</th>
+                    <th className="px-4 py-3">Pengguna</th>
+                    <th className="px-4 py-3">Email</th>
+                    <th className="px-4 py-3">Role</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.05]">
-                  {users.map((u) => {
+                  {visibleUsers.map((u) => {
                     const isActive = u.is_active !== false;
                     return (
-                      <tr key={u.id} className="hover:bg-white/[0.02]">
-                        <td className="px-4 py-2.5 text-[#636A75]">#{u.id}</td>
-                        <td className="px-4 py-2.5 text-[#F4F6F8]">@{u.username}</td>
-                        <td className="px-4 py-2.5 text-[#9A9FA8]">{u.email}</td>
-                        <td className="px-4 py-2.5 uppercase text-[#9A9FA8]">{u.role}</td>
-                        <td className="px-4 py-2.5">
+                      <tr key={u.id} className="transition-colors hover:bg-white/[0.025]">
+                        <td className="px-4 py-3">
+                          <Link
+                            href={`/profile/${u.id}`}
+                            className="inline-flex items-center gap-2.5 font-medium text-[#F4F6F8] hover:underline"
+                          >
+                            <UserAvatar
+                              username={u.username}
+                              avatarUrl={u.avatar_url}
+                              size="sm"
+                            />
+                            <span>@{u.username}</span>
+                          </Link>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-[#9A9FA8]">{u.email}</td>
+                        <td className="px-4 py-3 text-[11px] uppercase text-[#9A9FA8]">
+                          {u.role}
+                        </td>
+                        <td className="px-4 py-3">
                           <span
                             className={
                               isActive
-                                ? "rounded border border-[#34D399]/30 bg-[#34D399]/10 px-2 py-0.5 text-[10px] text-[#A7F3D0]"
-                                : "rounded border border-[#FF4655]/35 bg-[#FF4655]/10 px-2 py-0.5 text-[10px] text-[#FF858F]"
+                                ? "rounded-full border border-[#34D399]/30 bg-[#34D399]/10 px-2.5 py-0.5 text-[10px] font-medium text-[#A7F3D0]"
+                                : "rounded-full border border-[#FF4655]/35 bg-[#FF4655]/10 px-2.5 py-0.5 text-[10px] font-medium text-[#FF858F]"
                             }
                           >
                             {isActive ? "Aktif" : "Suspended"}
                           </span>
                         </td>
-                        <td className="px-4 py-2.5 text-right">
+                        <td className="px-4 py-3 text-right">
                           {u.id === user?.id ? (
-                            <span className="text-[10px] text-[#636A75]">Akun sendiri</span>
+                            <span className="text-[11px] text-[#636A75]">Akun sendiri</span>
                           ) : (
                             <button
                               type="button"
-                              onClick={() => void handleToggleUserStatus(u)}
+                              onClick={() =>
+                                setConfirm({
+                                  title: isActive
+                                    ? `Suspend @${u.username}?`
+                                    : `Aktifkan kembali @${u.username}?`,
+                                  body: isActive
+                                    ? "Pengguna tidak akan bisa masuk atau berinteraksi hingga diaktifkan kembali."
+                                    : "Pengguna dapat masuk dan menggunakan akunnya kembali.",
+                                  action: isActive ? "Suspend" : "Aktifkan",
+                                  run: () => void handleToggleUserStatus(u),
+                                })
+                              }
                               className={
                                 isActive
-                                  ? "rounded border border-[#FF4655]/35 bg-[#FF4655]/10 px-2.5 py-1 text-[10px] font-medium text-[#FF858F] transition-colors hover:bg-[#FF4655]/20"
-                                  : "rounded border border-[#34D399]/30 bg-[#34D399]/10 px-2.5 py-1 text-[10px] font-medium text-[#A7F3D0] transition-colors hover:bg-[#34D399]/20"
+                                  ? "btn-crimson px-3 py-1 text-[11px]"
+                                  : "rounded-lg border border-[#34D399]/35 bg-[#34D399]/10 px-3 py-1 text-[11px] font-medium text-[#A7F3D0] transition-colors hover:bg-[#34D399]/20"
                               }
                             >
                               {isActive ? "Suspend" : "Aktifkan"}
@@ -375,42 +509,82 @@ export default function DashboardPage() {
               </table>
             </div>
           )}
-        </div>
+        </section>
       ) : null}
 
-      <div className="surface-panel overflow-hidden">
-        <div className="border-b border-white/[0.08] px-5 py-3">
-          <h2 className="text-sm font-semibold text-[#F4F6F8]">
-            Riwayat Audit Log Terbaru ({history.length})
-          </h2>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left font-mono text-xs tabular-nums">
-            <thead className="border-b border-white/[0.06] bg-white/[0.015] text-[10px] uppercase tracking-wider text-[#636A75]">
-              <tr>
-                <th className="px-4 py-2.5">ID</th>
-                <th className="px-4 py-2.5">Endpoint</th>
-                <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5">Action</th>
-                <th className="px-4 py-2.5">Details</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/[0.05]">
-              {history.map((log) => (
-                <tr key={log.id} className="hover:bg-white/[0.02]">
-                  <td className="px-4 py-2.5 text-[#636A75]">#{log.id}</td>
-                  <td className="px-4 py-2.5 text-[#F4F6F8]">{log.endpoint}</td>
-                  <td className="px-4 py-2.5 text-[#9A9FA8]">{log.status_code}</td>
-                  <td className="px-4 py-2.5 text-[#9A9FA8]">{log.action || "-"}</td>
-                  <td className="px-4 py-2.5 text-[#636A75]">
-                    {formatAuditDetails(log.details)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {/* TAB: AUDIT LOG */}
+      {tab === "audit" ? (
+        <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-5 py-3">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
+              Riwayat Audit Log
+            </h2>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                aria-pressed={onlyErrors}
+                onClick={() => setOnlyErrors((v) => !v)}
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  onlyErrors
+                    ? "border-[#FF4655]/45 bg-[#FF4655]/15 text-[#FF858F]"
+                    : errorAuditCount > 0
+                      ? "border-[#FBBF24]/30 bg-[#FBBF24]/10 text-[#FDE68A] hover:border-[#FBBF24]/50"
+                      : "border-white/[0.08] bg-white/[0.02] text-[#636A75] hover:text-[#CBD2DC]"
+                }`}
+              >
+                Hanya error ({errorAuditCount})
+              </button>
+              <span className="font-mono text-[11px] text-[#636A75]">
+                {visibleAudit.length} log
+              </span>
+            </div>
+          </div>
+          {visibleAudit.length === 0 ? (
+            <div className="p-10 text-center text-xs text-[#636A75]">
+              Tidak ada log pada filter ini.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left font-mono text-xs tabular-nums">
+                <thead className="border-b border-white/[0.06] bg-white/[0.015] text-[10px] uppercase tracking-wider text-[#636A75]">
+                  <tr>
+                    <th className="px-4 py-3">ID</th>
+                    <th className="px-4 py-3">Endpoint</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Aksi</th>
+                    <th className="px-4 py-3">Detail</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.05]">
+                  {visibleAudit.map((log) => (
+                    <tr key={log.id} className="transition-colors hover:bg-white/[0.025]">
+                      <td className="px-4 py-2.5 text-[#636A75]">#{log.id}</td>
+                      <td className="px-4 py-2.5 text-[#F4F6F8]">{log.endpoint}</td>
+                      <td className="px-4 py-2.5">
+                        <span
+                          className={
+                            log.status_code >= 500
+                              ? "text-[#FF858F]"
+                              : log.status_code >= 400
+                                ? "text-[#FDE68A]"
+                                : "text-[#A7F3D0]"
+                          }
+                        >
+                          {log.status_code}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 text-[#CBD2DC]">{log.action || "-"}</td>
+                      <td className="px-4 py-2.5 font-sans text-[#9A9FA8]">
+                        {formatAuditDetails(log.details)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }

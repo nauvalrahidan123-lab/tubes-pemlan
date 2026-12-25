@@ -27,7 +27,8 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
   const [form, setForm] = useState({ name: "", tag: "", game_id: 0, description: "" });
   const [error, setError] = useState<string | null>(null);
   const latest = useRef(0);
-  const view = user ? tab : "others";
+  const isAdmin = user?.role === "admin";
+  const view = user && !isAdmin ? tab : "others";
 
   useEffect(() => {
     apiFetch<GameOut[]>("/api/games", { token: null }).then(setGames).catch((e) => setError(message(e)));
@@ -108,27 +109,27 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
       ) : null}
 
       <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {user ? (["mine", "others"] as const).map((key) => {
-              const active = tab === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => { setTeams([]); setTab(key); }}
-                  className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${active
-                    ? "border-white/[0.2] bg-white/[0.1] text-[#F4F6F8]"
-                    : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:border-white/[0.14] hover:text-[#F4F6F8]"
-                    }`}
-                >
-                  {key === "mine" ? "Tim saya" : "Cari tim"}
-                </button>
-              );
-            }) : null}
-          </div>
-          {user ? (
+        {user && !isAdmin ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(["mine", "others"] as const).map((key) => {
+                const active = tab === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => { setTeams([]); setTab(key); }}
+                    className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${active
+                      ? "border-white/[0.2] bg-white/[0.1] text-[#F4F6F8]"
+                      : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:border-white/[0.14] hover:text-[#F4F6F8]"
+                      }`}
+                  >
+                    {key === "mine" ? "Tim saya" : "Cari tim"}
+                  </button>
+                );
+              })}
+            </div>
             <button
               type="button"
               onClick={() => setCreating(true)}
@@ -137,8 +138,8 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
               <Plus className="h-3.5 w-3.5" />
               Buat Tim
             </button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
 
         <div className="grid gap-2.5 sm:grid-cols-3">
           <div className="relative sm:col-span-2">
@@ -163,7 +164,7 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
         </div>
       </div>
 
-      {user && view === "others" ? (
+      {user && !isAdmin && view === "others" ? (
         <form
           className="flex flex-wrap items-center gap-2 text-xs"
           onSubmit={(e) => void submit(e, () => apiFetch("/api/teams/join", { method: "POST", body: JSON.stringify({ invite_code: code.trim() }) }))}

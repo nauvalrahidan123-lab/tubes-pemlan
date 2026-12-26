@@ -22,7 +22,7 @@ function Table({ rows, group, swiss, onSelectTeam }: { rows: LeaderboardRow[]; g
           {rows.map((row) => {
             const rank = group ? row.group_rank! : row.rank;
             return (
-              <tr key={row.participant_id}>
+              <tr key={row.participant_id} className="transition-colors hover:bg-white/[0.025]">
                 <td className={`px-4 py-3 font-mono font-semibold ${group ? "" : (RANK_COLOR[rank] ?? "text-[#636A75]")}`}>#{rank}</td>
                 <td className="px-4 py-3 font-medium text-[#F4F6F8]">
                   {row.team_id && onSelectTeam ? (
@@ -46,6 +46,13 @@ function Table({ rows, group, swiss, onSelectTeam }: { rows: LeaderboardRow[]; g
 }
 
 export function Standings({ rows, format, matches, onSelectTeam }: { rows: LeaderboardRow[]; format: string; matches: MatchOut[]; onSelectTeam?: Select }) {
+  if (rows.length === 0) {
+    return (
+      <div className="surface-panel p-8 text-center text-sm text-[#636A75]">
+        Belum ada data klasemen.
+      </div>
+    );
+  }
   if (format === "multistage") {
     const groups = [...new Set(rows.flatMap((r) => (r.group_no ? [r.group_no] : [])))].sort((a, b) => a - b);
     const playoff = matches.filter((m) => m.bracket === "playoff");

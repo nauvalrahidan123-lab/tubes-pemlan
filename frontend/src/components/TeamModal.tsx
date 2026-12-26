@@ -162,7 +162,32 @@ export function TeamModal({ id, invite, onClose }: { id: number; invite?: boolea
     );
     return typeof document !== "undefined" ? createPortal(dialog, document.body) : dialog;
   };
-  if (!team) return frame(<p className="p-5 pr-12 text-sm text-[#9A9FA8]">{error ? "Tim tidak bisa dimuat." : "Memuat tim..."}</p>);
+  if (!team) {
+    return frame(
+      error ? (
+        <p className="p-6 pr-12 text-sm text-[#FF858F]">Tim tidak bisa dimuat.</p>
+      ) : (
+        <div className="space-y-5 p-6">
+          <div className="flex items-start gap-4">
+            <div className="h-14 w-14 shrink-0 animate-pulse rounded-2xl bg-white/[0.06]" />
+            <div className="flex-1 space-y-2 pt-1">
+              <div className="h-5 w-48 animate-pulse rounded bg-white/[0.08]" />
+              <div className="h-3.5 w-32 animate-pulse rounded bg-white/[0.05]" />
+            </div>
+          </div>
+          <div className="flex gap-5 border-b border-white/[0.07] pb-3">
+            <div className="h-3.5 w-16 animate-pulse rounded bg-white/[0.08]" />
+            <div className="h-3.5 w-16 animate-pulse rounded bg-white/[0.05]" />
+          </div>
+          <div className="space-y-2.5">
+            {[1, 2, 3].map((n) => (
+              <div key={n} className="h-12 animate-pulse rounded-xl bg-white/[0.04]" />
+            ))}
+          </div>
+        </div>
+      )
+    );
+  }
   const isMember = team.members.some((m) => m.user_id === user?.id);
   const size = team.member_count;
   const full = size >= team.max_roster;

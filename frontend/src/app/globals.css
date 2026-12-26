@@ -30,6 +30,11 @@ h1, h2, h3, h4 {
   letter-spacing: -0.02em;
 }
 
+:focus-visible {
+  outline: 2px solid rgba(255, 70, 85, 0.55);
+  outline-offset: 2px;
+}
+
 select option {
   background-color: #12151C;
   color: #F4F6F8;

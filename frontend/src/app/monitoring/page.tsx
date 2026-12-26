@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
-import { Trash2 } from "lucide-react";
+import { Pause, Play, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { createBattleHubSocket } from "@/lib/ws";
 
@@ -100,8 +100,15 @@ export default function MonitoringPage() {
   const [events, setEvents] = useState<EventItem[]>([]);
   const [logFilter, setLogFilter] = useState<LogFilter>("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
 
   const appendEvent = (event: string, data: unknown) => {
+    if (pausedRef.current) return;
     const item: EventItem = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       event,
@@ -284,6 +291,19 @@ export default function MonitoringPage() {
             </div>
             <div className="flex items-center gap-3 text-[11px] text-[#636A75]">
               <span className="font-mono">{filteredEvents.length} event</span>
+              <button
+                type="button"
+                aria-pressed={paused}
+                onClick={() => setPaused((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-medium transition-colors ${
+                  paused
+                    ? "border-[#FBBF24]/35 bg-[#FBBF24]/15 text-[#FDE68A]"
+                    : "border-white/[0.1] bg-white/[0.03] text-[#9A9FA8] hover:text-white"
+                }`}
+              >
+                {paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                {paused ? "Lanjutkan" : "Jeda"}
+              </button>
               {events.length > 0 ? (
                 <button
                   type="button"

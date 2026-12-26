@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Flag, Pencil, Trophy } from "lucide-react";
+import { Eye, EyeOff, Flag, Pencil, Trophy, X } from "lucide-react";
 import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatShortDate, formatTournamentFormat } from "@/lib/format";
 import type { GameOut, UserGameAccountOut, UserHistoryOut, UserProfileOut } from "@/lib/types";
+import { ModalPortal } from "@/components/ModalPortal";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Toast } from "@/components/Toast";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -65,6 +66,7 @@ export default function UserProfilePage() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPasswords, setShowPasswords] = useState(false);
 
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -248,10 +250,36 @@ export default function UserProfilePage() {
 
   if (!profile) {
     return (
-      <div className="mx-auto max-w-4xl">
-        <div className="surface-panel p-8 text-center text-sm text-[#636A75]">
-          {error || "Memuat profil pengguna..."}
-        </div>
+      <div className="mx-auto max-w-4xl space-y-5">
+        {error ? (
+          <div className="surface-panel p-8 text-center text-sm text-[#FF858F]">{error}</div>
+        ) : (
+          <>
+            <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-6">
+              <div className="flex items-start gap-4">
+                <div className="h-20 w-20 shrink-0 animate-pulse rounded-full bg-white/[0.07]" />
+                <div className="flex-1 space-y-2.5 pt-2">
+                  <div className="h-5 w-48 animate-pulse rounded bg-white/[0.08]" />
+                  <div className="h-3.5 w-28 animate-pulse rounded bg-white/[0.05]" />
+                  <div className="h-3.5 w-72 animate-pulse rounded bg-white/[0.04]" />
+                </div>
+              </div>
+              <div className="mt-5 flex gap-6 border-t border-white/[0.06] pt-4">
+                {[1, 2, 3, 4].map((n) => (
+                  <div key={n} className="h-3.5 w-20 animate-pulse rounded bg-white/[0.05]" />
+                ))}
+              </div>
+            </div>
+            <div className="flex gap-6 border-b border-white/[0.08] px-1 pb-3">
+              <div className="h-3.5 w-20 animate-pulse rounded bg-white/[0.08]" />
+              <div className="h-3.5 w-24 animate-pulse rounded bg-white/[0.05]" />
+            </div>
+            <div className="grid gap-5 lg:grid-cols-2">
+              <div className="h-40 animate-pulse rounded-2xl border border-white/[0.08] bg-white/[0.025]" />
+              <div className="h-40 animate-pulse rounded-2xl border border-white/[0.08] bg-white/[0.025]" />
+            </div>
+          </>
+        )}
       </div>
     );
   }
@@ -399,36 +427,62 @@ export default function UserProfilePage() {
       </section>
 
       {showReportUser ? (
-        <form
-          onSubmit={handleReportUser}
-          className="space-y-3 rounded-2xl border border-[#FF4655]/25 bg-[#FF4655]/[0.06] p-4"
-        >
-          <h2 className="text-xs font-semibold text-[#FF858F]">
-            Laporkan @{profile.username}
-          </h2>
-          <div className="flex flex-wrap gap-2">
-            <input
-              type="text"
-              required
-              minLength={5}
-              maxLength={300}
-              value={reportReason}
-              onChange={(e) => setReportReason(e.target.value)}
-              placeholder="Jelaskan alasan pelanggaran (5-300 karakter)..."
-              className="input-field flex-1 text-xs"
-            />
-            <button type="submit" className="btn-crimson px-3.5 py-1.5 text-xs">
-              Kirim
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowReportUser(false)}
-              className="btn-secondary px-3 py-1.5 text-xs"
+        <ModalPortal onClose={() => setShowReportUser(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Laporkan @${profile.username}`}
+            className="fixed inset-0 z-[95] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setShowReportUser(false);
+            }}
+          >
+            <form
+              onSubmit={handleReportUser}
+              className="w-full max-w-md space-y-4 rounded-2xl border border-white/[0.12] bg-[#12151C]/98 p-5 shadow-2xl"
             >
-              Batal
-            </button>
+              <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+                <h2 className="text-sm font-semibold text-[#F4F6F8]">
+                  Laporkan @{profile.username}
+                </h2>
+                <button
+                  type="button"
+                  aria-label="Tutup"
+                  onClick={() => setShowReportUser(false)}
+                  className="rounded-lg p-1 text-[#9A9FA8] hover:bg-white/[0.08] hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <label className="block space-y-1.5">
+                <span className="text-[11px] font-medium text-[#9A9FA8]">Alasan laporan</span>
+                <textarea
+                  rows={3}
+                  required
+                  autoFocus
+                  minLength={5}
+                  maxLength={300}
+                  value={reportReason}
+                  onChange={(e) => setReportReason(e.target.value)}
+                  placeholder="Jelaskan alasan pelanggaran (5-300 karakter)..."
+                  className="input-field text-xs"
+                />
+              </label>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowReportUser(false)}
+                  className="btn-secondary px-3.5 py-1.5 text-xs"
+                >
+                  Batal
+                </button>
+                <button type="submit" className="btn-crimson px-4 py-1.5 text-xs">
+                  Kirim Laporan
+                </button>
+              </div>
+            </form>
           </div>
-        </form>
+        </ModalPortal>
       ) : null}
 
       {/* Underline Navigation Tabs */}
@@ -521,7 +575,18 @@ export default function UserProfilePage() {
                 ) : null}
               </div>
               {gameAccounts.length === 0 ? (
-                <p className="text-xs text-[#636A75]">Belum ada akun game yang disimpan.</p>
+                <div className="space-y-2.5">
+                  <p className="text-xs text-[#636A75]">Belum ada akun game yang disimpan.</p>
+                  {isMe ? (
+                    <button
+                      type="button"
+                      onClick={() => setTab("settings")}
+                      className="btn-secondary px-3 py-1 text-[11px]"
+                    >
+                      Tambah Akun Game
+                    </button>
+                  ) : null}
+                </div>
               ) : (
                 <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.06] bg-white/[0.02]">
                   {gameAccounts.map((acc) => (
@@ -783,14 +848,33 @@ export default function UserProfilePage() {
             onSubmit={handleChangePassword}
             className="space-y-4 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5"
           >
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
-              Keamanan & Password
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
+                Keamanan & Password
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowPasswords((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-[11px] text-[#9A9FA8] transition-colors hover:text-white"
+              >
+                {showPasswords ? (
+                  <>
+                    <EyeOff className="h-3.5 w-3.5" />
+                    Sembunyikan
+                  </>
+                ) : (
+                  <>
+                    <Eye className="h-3.5 w-3.5" />
+                    Tampilkan
+                  </>
+                )}
+              </button>
+            </div>
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="block space-y-1.5">
                 <span className="text-[11px] font-medium text-[#9A9FA8]">Password Saat Ini</span>
                 <input
-                  type="password"
+                  type={showPasswords ? "text" : "password"}
                   required
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
@@ -800,7 +884,7 @@ export default function UserProfilePage() {
               <label className="block space-y-1.5">
                 <span className="text-[11px] font-medium text-[#9A9FA8]">Password Baru</span>
                 <input
-                  type="password"
+                  type={showPasswords ? "text" : "password"}
                   required
                   minLength={8}
                   value={newPassword}
@@ -812,7 +896,7 @@ export default function UserProfilePage() {
               <label className="block space-y-1.5">
                 <span className="text-[11px] font-medium text-[#9A9FA8]">Konfirmasi Password</span>
                 <input
-                  type="password"
+                  type={showPasswords ? "text" : "password"}
                   required
                   minLength={8}
                   value={confirmPassword}

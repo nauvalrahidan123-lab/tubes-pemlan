@@ -7,6 +7,7 @@ import type { Socket } from "socket.io-client";
 import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { createBattleHubSocket } from "@/lib/ws";
+import { ModalPortal } from "@/components/ModalPortal";
 import { Toast } from "@/components/Toast";
 import { UserAvatar } from "@/components/UserAvatar";
 import type { ChatMessageOut, ChatRoomOut } from "@/lib/types";
@@ -83,7 +84,16 @@ export default function ChatPage() {
   } | null>(null);
   const [sending, setSending] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [mobileShowChat, setMobileShowChat] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!highlightedMsgId) return;
+    const el = document.getElementById(`chat-msg-${highlightedMsgId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [highlightedMsgId, messages]);
 
   useEffect(() => {
     activeRoomIdRef.current = activeRoom?.id ?? null;
@@ -492,7 +502,7 @@ export default function ChatPage() {
 
       <div className="surface-panel grid h-[calc(100vh-120px)] min-h-[540px] max-h-[680px] overflow-hidden lg:grid-cols-12">
         {/* Room Sidebar */}
-        <div className="flex min-h-0 flex-col border-b border-white/[0.08] bg-white/[0.015] lg:col-span-4 lg:border-b-0 lg:border-r">
+        <div className={`min-h-0 flex-col border-b border-white/[0.08] bg-white/[0.015] lg:col-span-4 lg:flex lg:border-b-0 lg:border-r ${mobileShowChat ? "hidden" : "flex"}`}>
           <div className="space-y-2.5 border-b border-white/[0.07] p-3">
             {showArchived && !roomSearch.trim() ? (
               <button
@@ -513,8 +523,18 @@ export default function ChatPage() {
                     value={roomSearch}
                     onChange={(e) => setRoomSearch(e.target.value)}
                     placeholder="Cari chat atau channel..."
-                    className="w-full rounded-lg border border-white/[0.09] bg-white/[0.04] py-1.5 pl-9 pr-3 text-xs text-[#F4F6F8] placeholder-[#636A75] focus:border-white/[0.2] focus:outline-none"
+                    className="w-full rounded-lg border border-white/[0.09] bg-white/[0.04] py-1.5 pl-9 pr-8 text-xs text-[#F4F6F8] placeholder-[#636A75] focus:border-white/[0.2] focus:outline-none"
                   />
+                  {roomSearch ? (
+                    <button
+                      type="button"
+                      aria-label="Hapus pencarian chat"
+                      onClick={() => setRoomSearch("")}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
                 </div>
                 {!roomSearch.trim() ? (
                   <div className="flex flex-wrap items-center gap-1">
@@ -570,7 +590,10 @@ export default function ChatPage() {
                               <button
                                 key={r.id}
                                 type="button"
-                                onClick={() => setActiveRoom(r)}
+                                onClick={() => {
+                                  setActiveRoom(r);
+                                  setMobileShowChat(true);
+                                }}
                                 className={`w-full px-4 py-2.5 text-left transition-colors ${activeRoom?.id === r.id ? "bg-white/[0.08]" : "hover:bg-white/[0.035]"
                                   }`}
                               >
@@ -612,6 +635,7 @@ export default function ChatPage() {
                                     const target = rooms.find((r) => r.id === hit.room_id);
                                     if (target) {
                                       setActiveRoom(target);
+                                      setMobileShowChat(true);
                                       setHighlightedMsgId(hit.id);
                                       window.setTimeout(() => setHighlightedMsgId(null), 2200);
                                     }
@@ -654,7 +678,7 @@ export default function ChatPage() {
                     className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-white/[0.04]"
                   >
                     <Archive className="h-4 w-4 shrink-0 text-[#CBD2DC]" />
-                    <span className="text-[14px] font-small text-[#CBD2DC]">Diarsipkan</span>
+                    <span className="text-[14px] font-medium text-[#CBD2DC]">Diarsipkan</span>
                     <span className="ml-auto font-mono text-xs text-[#CBD2DC]">
                       {archivedCount}
                     </span>
@@ -681,7 +705,10 @@ export default function ChatPage() {
                       <button
                         key={r.id}
                         type="button"
-                        onClick={() => setActiveRoom(r)}
+                        onClick={() => {
+                          setActiveRoom(r);
+                          setMobileShowChat(true);
+                        }}
                         className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${active ? "bg-white/[0.08]" : "hover:bg-white/[0.035]"
                           }`}
                       >
@@ -727,17 +754,38 @@ export default function ChatPage() {
         </div>
 
         {/* Message Pane */}
-        <div className="flex min-h-0 flex-col lg:col-span-8">
+        <div className={`min-h-0 flex-col lg:col-span-8 lg:flex ${mobileShowChat ? "flex" : "hidden"}`}>
           {activeRoom ? (
             <>
-              <div className="flex shrink-0 items-center justify-between border-b border-white/[0.07] bg-white/[0.02] px-5 py-3">
-                <div className="min-w-0">
-                  <h2 className="truncate text-sm font-semibold text-[#F4F6F8]">
-                    {cleanRoomLabel(activeRoom.label)}
-                  </h2>
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
-                    {activeRoom.room_type === "team" ? "Channel Tim" : "Lobby Turnamen"}
-                  </span>
+              <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.07] bg-white/[0.02] px-4 py-3 sm:px-5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setMobileShowChat(false)}
+                    aria-label="Kembali ke daftar channel"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#9A9FA8] hover:bg-white/[0.08] hover:text-white lg:hidden"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                  </button>
+                  {activeRoom.room_type === "team" ? (
+                    <UserAvatar
+                      username={cleanRoomLabel(activeRoom.label)}
+                      avatarUrl={activeRoom.avatar_url}
+                      size="sm"
+                    />
+                  ) : (
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#FBBF24]/15 text-[#FDE68A]">
+                      <Trophy className="h-3.5 w-3.5" />
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <h2 className="truncate text-sm font-semibold text-[#F4F6F8]">
+                      {cleanRoomLabel(activeRoom.label)}
+                    </h2>
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
+                      {activeRoom.room_type === "team" ? "Channel Tim" : "Lobby Turnamen"}
+                    </span>
+                  </div>
                 </div>
                 {activeRoom.is_read_only ? (
                   <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-2.5 py-0.5 font-mono text-[11px] text-[#FDE68A]">
@@ -770,6 +818,7 @@ export default function ChatPage() {
                     return (
                       <div
                         key={m.id}
+                        id={`chat-msg-${m.id}`}
                         className={`flex items-start gap-2.5 ${isMe ? "justify-end" : "justify-start"}`}
                       >
                         {!isMe ? (
@@ -794,10 +843,10 @@ export default function ChatPage() {
                             </span>
                           </div>
                           <div
-                            className={`space-y-2 rounded-2xl border px-3.5 py-2 text-sm ${isMe
+                            className={`space-y-2 rounded-2xl border px-3.5 py-2 text-sm transition-shadow ${isMe
                               ? "border-white/[0.15] bg-white/[0.1] text-[#F4F6F8]"
                               : "border-white/[0.08] bg-white/[0.04] text-[#D4D8DF]"
-                              }`}
+                              } ${highlightedMsgId === m.id ? "ring-2 ring-[#FBBF24]/70" : ""}`}
                           >
                             {parsed.imageUrl ? (
                               /* eslint-disable-next-line @next/next/no-img-element */
@@ -963,6 +1012,7 @@ export default function ChatPage() {
 
       {/* Image Lightbox Modal */}
       {lightboxImage ? (
+        <ModalPortal onClose={() => setLightboxImage(null)}>
         <div
           role="dialog"
           aria-modal="true"
@@ -987,6 +1037,7 @@ export default function ChatPage() {
             className="max-h-[90vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
           />
         </div>
+        </ModalPortal>
       ) : null}
     </div>
   );

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Search } from "lucide-react";
+import { RefreshCw, Search, X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type {
@@ -289,17 +289,29 @@ export default function DashboardPage() {
             <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
               Antrean Laporan ({reports.length})
             </h2>
-            <select
-              aria-label="Filter status laporan"
-              value={reportFilter}
-              onChange={(e) => setReportFilter(e.target.value)}
-              className="input-field w-auto py-1 text-xs"
-            >
-              <option value="open">Open</option>
-              <option value="resolved">Selesai</option>
-              <option value="dismissed">Ditolak</option>
-              <option value="all">Semua</option>
-            </select>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void loadReports()}
+                title="Segarkan laporan"
+                aria-label="Segarkan laporan"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-2.5 py-1 text-[11px] text-[#CBD2DC] transition-colors hover:bg-white/[0.08] hover:text-white"
+              >
+                <RefreshCw className="h-3 w-3" />
+                Segarkan
+              </button>
+              <select
+                aria-label="Filter status laporan"
+                value={reportFilter}
+                onChange={(e) => setReportFilter(e.target.value)}
+                className="input-field w-auto py-1 text-xs"
+              >
+                <option value="open">Open</option>
+                <option value="resolved">Selesai</option>
+                <option value="dismissed">Ditolak</option>
+                <option value="all">Semua</option>
+              </select>
+            </div>
           </div>
           {reports.length === 0 ? (
             <div className="p-10 text-center text-xs text-[#636A75]">
@@ -343,7 +355,7 @@ export default function DashboardPage() {
                             @{rep.reporter_username}
                           </Link>
                         </td>
-                        <td className="max-w-xs truncate px-4 py-3 text-[#D4D8DF]">
+                        <td title={rep.reason} className="max-w-xs truncate px-4 py-3 text-[#D4D8DF]">
                           {rep.reason}
                         </td>
                         <td className="px-4 py-3">
@@ -417,8 +429,21 @@ export default function DashboardPage() {
                   value={userQuery}
                   onChange={(e) => setUserQuery(e.target.value)}
                   placeholder="Cari username atau email..."
-                  className="input-field w-56 py-1 pl-9 text-xs"
+                  className="input-field w-56 py-1 pl-9 pr-8 text-xs"
                 />
+                {userQuery ? (
+                  <button
+                    type="button"
+                    aria-label="Hapus pencarian pengguna"
+                    onClick={() => {
+                      setUserQuery("");
+                      void loadUsers("");
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
               </div>
               <button type="submit" className="btn-secondary px-3 py-1 text-xs">
                 Cari
@@ -520,6 +545,16 @@ export default function DashboardPage() {
               Riwayat Audit Log
             </h2>
             <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void loadAudit()}
+                title="Segarkan audit log"
+                aria-label="Segarkan audit log"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-2.5 py-1 text-[11px] text-[#CBD2DC] transition-colors hover:bg-white/[0.08] hover:text-white"
+              >
+                <RefreshCw className="h-3 w-3" />
+                Segarkan
+              </button>
               <button
                 type="button"
                 aria-pressed={onlyErrors}

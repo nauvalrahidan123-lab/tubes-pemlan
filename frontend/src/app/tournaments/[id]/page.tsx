@@ -26,6 +26,7 @@ import { GameBadge } from "@/components/GameBadge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ConfirmDialog, type Confirmation } from "@/components/ConfirmDialog";
 import { ManagePanel } from "@/components/tournament/ManagePanel";
+import { ModalPortal } from "@/components/ModalPortal";
 import { TeamModal } from "@/components/TeamModal";
 import { Toast } from "@/components/Toast";
 
@@ -1035,6 +1036,7 @@ export default function TournamentDetailPage() {
 
           {/* Match Meta (Schedule) Modal Popup */}
           {metaMatch ? (
+            <ModalPortal onClose={() => setMetaMatch(null)}>
             <div
               role="dialog"
               aria-modal="true"
@@ -1083,6 +1085,7 @@ export default function TournamentDetailPage() {
                 </div>
               </form>
             </div>
+            </ModalPortal>
           ) : null}
 
           {/* Report / Correct Score Modal Popup */}
@@ -1096,6 +1099,7 @@ export default function TournamentDetailPage() {
             const picked1 = scoreP1 > scoreP2;
             const picked2 = scoreP2 > scoreP1;
             return (
+            <ModalPortal onClose={() => setReportMatchId(null)}>
             <div
               role="dialog"
               aria-modal="true"
@@ -1320,6 +1324,7 @@ export default function TournamentDetailPage() {
               </div>
               </form>
             </div>
+            </ModalPortal>
             );
           })() : null}
 
@@ -1456,6 +1461,7 @@ export default function TournamentDetailPage() {
 
       {/* AI Evaluator Result Modal Popup */}
       {aiResult ? (
+        <ModalPortal onClose={() => setAiResult(null)}>
         <div
           role="dialog"
           aria-modal="true"
@@ -1533,6 +1539,7 @@ export default function TournamentDetailPage() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       ) : null}
 
       {/* Tab 2: Standings */}
@@ -1610,6 +1617,7 @@ export default function TournamentDetailPage() {
       <ConfirmDialog value={confirm} onClose={() => setConfirm(null)} />
 
       {showRegisterModal && !isOfficial && detail.status === "open" ? (
+        <ModalPortal onClose={() => setShowRegisterModal(false)}>
         <div
           role="dialog"
           aria-modal="true"
@@ -1795,9 +1803,11 @@ export default function TournamentDetailPage() {
             )}
           </div>
         </div>
+        </ModalPortal>
       ) : null}
 
       {evidenceModalMatch ? (
+        <ModalPortal onClose={() => setEvidenceModalMatch(null)}>
         <div
           role="dialog"
           aria-modal="true"
@@ -1908,6 +1918,7 @@ export default function TournamentDetailPage() {
             ) : null}
           </div>
         </div>
+        </ModalPortal>
       ) : null}
 
       {activeTab === "kelola" && isCoOrganizerOrHigher ? (

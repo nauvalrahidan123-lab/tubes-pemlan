@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Lock, Plus, Search } from "lucide-react";
+import { ArrowRight, Lock, Plus, Search, Trophy, X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatShortDate, formatTournamentFormat } from "@/lib/format";
@@ -13,11 +13,11 @@ import { StatusBadge } from "@/components/StatusBadge";
 
 const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: "all", label: "Semua" },
-  { value: "ongoing", label: "Live" },
-  { value: "open", label: "Open" },
+  { value: "ongoing", label: "Berlangsung" },
+  { value: "open", label: "Buka Daftar" },
   { value: "draft", label: "Draft" },
-  { value: "finished", label: "Finished" },
-  { value: "cancelled", label: "Cancelled" },
+  { value: "finished", label: "Selesai" },
+  { value: "cancelled", label: "Dibatalkan" },
 ];
 
 function sortByClosing(list: TournamentOut[]): TournamentOut[] {
@@ -37,11 +37,18 @@ export default function TournamentsPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [gameFilter, setGameFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [debouncedQuery, setDebouncedQuery] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [joinedIds, setJoinedIds] = useState<Set<number>>(new Set());
 
   const canCreate = Boolean(user);
+  const hasActiveFilter = statusFilter !== "all" || gameFilter !== "all" || searchQuery.trim() !== "";
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(searchQuery.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
     apiFetch<GameOut[]>("/api/games", { token: null })
@@ -60,7 +67,7 @@ export default function TournamentsPage() {
       const qs = new URLSearchParams();
       if (statusFilter !== "all") qs.set("status", statusFilter);
       if (gameFilter !== "all") qs.set("game_id", gameFilter);
-      if (searchQuery.trim()) qs.set("q", searchQuery.trim());
+      if (debouncedQuery) qs.set("q", debouncedQuery);
       const query = qs.toString() ? `?${qs.toString()}` : "";
       const tList = await apiFetch<TournamentOut[]>(`/api/tournaments${query}`);
       setTournaments(tList);
@@ -69,7 +76,7 @@ export default function TournamentsPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, gameFilter, searchQuery]);
+  }, [statusFilter, gameFilter, debouncedQuery]);
 
   useEffect(() => {
     void loadTournaments();
@@ -123,7 +130,7 @@ export default function TournamentsPage() {
           {canCreate ? (
             <Link
               href="/tournaments/new"
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.28] bg-white/[0.13] px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:border-white/[0.4] hover:bg-white/[0.2]"
+              className="btn-primary rounded-full px-4 py-1.5 text-xs font-semibold"
             >
               <Plus className="h-3.5 w-3.5" />
               Buat Turnamen
@@ -139,8 +146,18 @@ export default function TournamentsPage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama atau deskripsi turnamen..."
-              className="input-field pl-9 text-xs"
+              className="input-field pl-9 pr-8 text-xs"
             />
+            {searchQuery ? (
+              <button
+                type="button"
+                aria-label="Hapus pencarian"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
           </div>
           <select
             value={gameFilter}
@@ -174,8 +191,23 @@ export default function TournamentsPage() {
           ))}
         </div>
       ) : tournaments.length === 0 ? (
-        <div className="surface-panel p-8 text-center text-sm text-[#636A75]">
-          Tidak ada turnamen pada filter ini.
+        <div className="surface-panel flex flex-col items-center gap-3 p-10 text-center">
+          <Trophy className="h-8 w-8 text-[#636A75]" />
+          <p className="text-sm text-[#9A9FA8]">Tidak ada turnamen pada filter ini.</p>
+          {hasActiveFilter ? (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter("all");
+                setGameFilter("all");
+                setSearchQuery("");
+                setDebouncedQuery("");
+              }}
+              className="btn-secondary text-xs"
+            >
+              Reset Filter
+            </button>
+          ) : null}
         </div>
       ) : (() => {
         const myTournaments = user

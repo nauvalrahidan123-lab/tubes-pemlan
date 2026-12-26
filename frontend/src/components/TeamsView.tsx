@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { createPortal } from "react-dom";
-import { ArrowRight, Plus, Search, X } from "lucide-react";
+import { ArrowRight, Plus, Search, Users, X } from "lucide-react";
 import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { GameOut, TeamOut } from "@/lib/types";
+import { ModalPortal } from "@/components/ModalPortal";
 import { Toast } from "@/components/Toast";
 import { TeamModal } from "@/components/TeamModal";
 
@@ -22,6 +22,8 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
   const [games, setGames] = useState<GameOut[]>([]);
   const [gameFilter, setGameFilter] = useState("all");
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [loading, setLoading] = useState(true);
   const [code, setCode] = useState("");
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ name: "", tag: "", game_id: 0, description: "" });
@@ -29,6 +31,12 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
   const latest = useRef(0);
   const isAdmin = user?.role === "admin";
   const view = user && !isAdmin ? tab : "others";
+  const hasFilter = gameFilter !== "all" || query.trim() !== "";
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
   useEffect(() => {
     apiFetch<GameOut[]>("/api/games", { token: null }).then(setGames).catch((e) => setError(message(e)));
@@ -42,9 +50,10 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
 
   const load = useCallback(async () => {
     const id = ++latest.current;
+    setLoading(true);
     const qs = new URLSearchParams();
     if (gameFilter !== "all") qs.set("game_id", gameFilter);
-    if (query.trim()) qs.set("q", query.trim());
+    if (debouncedQuery) qs.set("q", debouncedQuery);
     if (user) qs.set("mine", String(view === "mine"));
     try {
       const [list, pending] = await Promise.all([
@@ -55,9 +64,12 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
       setTeams(list);
       setInvites(pending);
     } catch (e) {
+      if (id !== latest.current) return;
       setError(message(e));
+    } finally {
+      if (id === latest.current) setLoading(false);
     }
-  }, [gameFilter, query, user, view]);
+  }, [gameFilter, debouncedQuery, user, view]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -133,7 +145,7 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
             <button
               type="button"
               onClick={() => setCreating(true)}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/[0.28] bg-white/[0.13] px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:border-white/[0.4] hover:bg-white/[0.2]"
+              className="btn-primary shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold"
             >
               <Plus className="h-3.5 w-3.5" />
               Buat Tim
@@ -149,8 +161,18 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Cari nama atau tag tim..."
               aria-label="Cari tim"
-              className="input-field pl-9 text-xs"
+              className="input-field pl-9 pr-8 text-xs"
             />
+            {query ? (
+              <button
+                type="button"
+                aria-label="Hapus pencarian"
+                onClick={() => setQuery("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
           </div>
           <select
             value={gameFilter}
@@ -189,10 +211,39 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
         </form>
       ) : null}
 
-      {teams.length === 0 ? (
-        <p className="surface-panel p-8 text-center text-sm text-[#9A9FA8]">
-          {view === "mine" ? "Kamu belum punya tim. Buat tim baru atau cari tim yang membuka rekrutmen." : "Tidak ada tim yang cocok."}
-        </p>
+      {loading ? (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {[1, 2, 3, 4, 5, 6].map((n) => (
+            <div key={n} className="surface-panel h-20 animate-pulse rounded-xl" />
+          ))}
+        </div>
+      ) : teams.length === 0 ? (
+        <div className="surface-panel flex flex-col items-center gap-3 p-10 text-center">
+          <Users className="h-8 w-8 text-[#636A75]" />
+          <p className="text-sm text-[#9A9FA8]">
+            {view === "mine" && !hasFilter
+              ? "Kamu belum punya tim. Buat tim baru atau cari tim yang membuka rekrutmen."
+              : "Tidak ada tim yang cocok."}
+          </p>
+          {hasFilter ? (
+            <button
+              type="button"
+              onClick={() => {
+                setGameFilter("all");
+                setQuery("");
+                setDebouncedQuery("");
+              }}
+              className="btn-secondary text-xs"
+            >
+              Reset Filter
+            </button>
+          ) : view === "mine" && user && !isAdmin ? (
+            <button type="button" onClick={() => setCreating(true)} className="btn-primary text-xs">
+              <Plus className="h-3.5 w-3.5" />
+              Buat Tim
+            </button>
+          ) : null}
+        </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {teams.map((t) => {
@@ -232,8 +283,8 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
         </div>
       )}
 
-      {creating ? (() => {
-        const dialog = (
+      {creating ? (
+        <ModalPortal onClose={() => setCreating(false)}>
           <div
             role="dialog"
             aria-modal="true"
@@ -242,7 +293,6 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
             onMouseDown={(e) => {
               if (e.target === e.currentTarget) setCreating(false);
             }}
-            onKeyDown={(e) => e.key === "Escape" && setCreating(false)}
           >
             <form
               className="w-full max-w-md overflow-hidden rounded-2xl border border-white/[0.12] bg-[#12151C]/98 shadow-2xl backdrop-blur-xl"
@@ -358,9 +408,8 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
               </div>
             </form>
           </div>
-        );
-        return typeof document !== "undefined" ? createPortal(dialog, document.body) : dialog;
-      })() : null}
+        </ModalPortal>
+      ) : null}
 
       {open ? <TeamModal key={open.id} id={open.id} invite={open.invite} onClose={() => { setOpen(null); void load(); }} /> : null}
     </div>

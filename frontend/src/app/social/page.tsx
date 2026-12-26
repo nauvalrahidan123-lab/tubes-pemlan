@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Camera, Flag, Heart, ImagePlus, MessageCircle, MoreHorizontal, Pencil, Search, Share2, Trash2, Trophy, User, Users, X } from "lucide-react";
+import { Camera, Flag, Heart, ImagePlus, MessageCircle, MessageSquare, MoreHorizontal, Pencil, Search, Share2, Trash2, Trophy, User, Users, X } from "lucide-react";
 import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { ConfirmDialog, type Confirmation } from "@/components/ConfirmDialog";
+import { ModalPortal } from "@/components/ModalPortal";
 import { SocialVideoPlayer } from "@/components/SocialVideoPlayer";
 import { Toast } from "@/components/Toast";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -174,6 +175,7 @@ export default function SocialFeedPage() {
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingFeed, setLoadingFeed] = useState(true);
   const [highlightedPostId, setHighlightedPostId] = useState<number | null>(null);
   const handledHashPostIdRef = useRef<number | null>(null);
   const [activePost, setActivePost] = useState<PostDetailOut | null>(null);
@@ -192,6 +194,7 @@ export default function SocialFeedPage() {
 
   const loadFeed = useCallback(async () => {
     setError(null);
+    setLoadingFeed(true);
     try {
       const qs = gameFilter !== "all" ? `?game_id=${gameFilter}&limit=20&offset=0` : "?limit=20&offset=0";
       const [pList, gList] = await Promise.all([
@@ -203,6 +206,8 @@ export default function SocialFeedPage() {
       setGames(gList);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memuat feed sosial.");
+    } finally {
+      setLoadingFeed(false);
     }
   }, [gameFilter]);
 
@@ -776,8 +781,18 @@ export default function SocialFeedPage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari postingan atau username pemain..."
-              className="input-field pl-9 text-xs"
+              className="input-field pl-9 pr-8 text-xs"
             />
+            {searchQuery ? (
+              <button
+                type="button"
+                aria-label="Hapus pencarian"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
           </div>
           <select
             aria-label="Filter game"
@@ -815,6 +830,7 @@ export default function SocialFeedPage() {
       </div>
 
       {reportTarget ? (
+        <ModalPortal onClose={() => setReportTarget(null)}>
         <div
           role="dialog"
           aria-modal="true"
@@ -869,6 +885,7 @@ export default function SocialFeedPage() {
             </div>
           </form>
         </div>
+        </ModalPortal>
       ) : null}
 
       {/* Facebook-style Trigger Bar (Blended) */}
@@ -919,6 +936,7 @@ export default function SocialFeedPage() {
 
       {/* Create Post Modal Popup */}
       {user && showComposerModal ? (
+        <ModalPortal onClose={() => setShowComposerModal(false)}>
         <div
           role="dialog"
           aria-modal="true"
@@ -1220,10 +1238,12 @@ export default function SocialFeedPage() {
             </div>
           </form>
         </div>
+        </ModalPortal>
       ) : null}
 
       {/* Live Camera Capture Modal */}
       {showCameraModal ? (
+        <ModalPortal onClose={closeCamera}>
         <div
           role="dialog"
           aria-modal="true"
@@ -1275,13 +1295,45 @@ export default function SocialFeedPage() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       ) : null}
 
       {/* Full-width Feed with Inline Comments */}
       <div className="surface-panel divide-y divide-white/[0.08] overflow-hidden">
-        {filteredPosts.length === 0 ? (
-          <div className="p-8 text-center text-sm text-[#636A75]">
-            Belum ada postingan pada filter ini.
+        {loadingFeed && posts.length === 0 ? (
+          <div className="divide-y divide-white/[0.06]">
+            {[1, 2, 3].map((n) => (
+              <div key={n} className="space-y-3 p-5">
+                <div className="flex items-center gap-3">
+                  <div className="h-9 w-9 animate-pulse rounded-full bg-white/[0.07]" />
+                  <div className="space-y-1.5">
+                    <div className="h-3.5 w-32 animate-pulse rounded bg-white/[0.08]" />
+                    <div className="h-2.5 w-20 animate-pulse rounded bg-white/[0.05]" />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="h-3.5 w-full animate-pulse rounded bg-white/[0.05]" />
+                  <div className="h-3.5 w-2/3 animate-pulse rounded bg-white/[0.05]" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : filteredPosts.length === 0 ? (
+          <div className="flex flex-col items-center gap-3 p-10 text-center">
+            <MessageSquare className="h-8 w-8 text-[#636A75]" />
+            <p className="text-sm text-[#9A9FA8]">Belum ada postingan pada filter ini.</p>
+            {searchQuery.trim() || gameFilter !== "all" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery("");
+                  setGameFilter("all");
+                }}
+                className="btn-secondary text-xs"
+              >
+                Reset Filter
+              </button>
+            ) : null}
           </div>
         ) : (
           filteredPosts.map((p) => {
@@ -1879,6 +1931,7 @@ export default function SocialFeedPage() {
 
       {/* Edit Post Modal */}
       {editingPost ? (
+        <ModalPortal onClose={() => setEditingPost(null)}>
         <div
           role="dialog"
           aria-modal="true"
@@ -1946,12 +1999,14 @@ export default function SocialFeedPage() {
             </div>
           </form>
         </div>
+        </ModalPortal>
       ) : null}
 
       <ConfirmDialog value={confirm} onClose={() => setConfirm(null)} />
 
       {/* Image Lightbox Modal */}
       {lightboxImage ? (
+        <ModalPortal onClose={() => setLightboxImage(null)}>
         <div
           role="dialog"
           aria-modal="true"
@@ -1976,6 +2031,7 @@ export default function SocialFeedPage() {
             className="max-h-[90vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
           />
         </div>
+        </ModalPortal>
       ) : null}
     </div>
   );

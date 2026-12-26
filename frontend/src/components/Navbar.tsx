@@ -1,15 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, LogOut, Menu, Moon, Search, Sun, User, X } from "lucide-react";
+import { Bell, LogOut, Menu, Moon, Search, Sun, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useTheme } from "@/lib/theme";
 import { createBattleHubSocket } from "@/lib/ws";
 import type { GlobalSearchOut, NotificationOut } from "@/lib/types";
 import { BattleHubLogo } from "@/components/BattleHubLogo";
+import { StatusBadge } from "@/components/StatusBadge";
 import { UserAvatar } from "@/components/UserAvatar";
 
 const PRIMARY_LINKS = [
@@ -34,6 +35,43 @@ export function Navbar() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<GlobalSearchOut | null>(null);
   const [searching, setSearching] = useState(false);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setMobileOpen(false);
+    setSearchOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+        if (searchOpen || (tag !== "input" && tag !== "textarea" && tag !== "select")) {
+          e.preventDefault();
+          setSearchOpen((v) => !v);
+        }
+        return;
+      }
+      if (e.key === "Escape" && searchOpen) {
+        setSearchOpen(false);
+      }
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        searchOpen &&
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(e.target as Node)
+      ) {
+        setSearchOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onMouseDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onMouseDown);
+    };
+  }, [searchOpen]);
 
   useEffect(() => {
     if (!searchOpen) return;
@@ -106,7 +144,7 @@ export function Navbar() {
     pathname === href || pathname.startsWith(`${href}/`);
 
   return (
-    <header className="pointer-events-none sticky top-3 z-50 px-4 sm:px-6 lg:px-8">
+    <header ref={searchContainerRef} className="pointer-events-none sticky top-3 z-50 px-4 sm:px-6 lg:px-8">
       <div
         className="navbar-pill pointer-events-auto relative mx-auto flex h-[52px] max-w-[1180px] items-center justify-between gap-3 rounded-full border border-white/[0.15] bg-[#0B0D14]/65 px-3 pl-4 backdrop-blur-2xl backdrop-saturate-150"
       >
@@ -165,7 +203,7 @@ export function Navbar() {
             onClick={() => setSearchOpen((v) => !v)}
             className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.14] bg-white/[0.05] text-[#CBD2DC] transition-colors hover:border-white/[0.24] hover:text-white"
             aria-label="Pencarian global"
-            title="Cari turnamen, tim, atau pemain"
+            title="Cari turnamen, tim, atau pemain (Ctrl+K)"
           >
             <Search className="h-3.5 w-3.5" />
           </button>
@@ -224,9 +262,9 @@ export function Navbar() {
         </div>
       </div>
 
-      {/* Mobile Floating Dropdown */}
+      {/* Global Search Floating Dropdown */}
       {searchOpen ? (
-        <div className="pointer-events-auto absolute left-1/2 top-full z-50 mt-2 w-[min(540px,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-white/[0.14] bg-[#0B0D14]/95 p-3 shadow-2xl backdrop-blur-2xl">
+        <div className="pointer-events-auto absolute left-1/2 top-full z-50 mt-2 w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border border-white/[0.14] bg-[#0B0D14]/95 p-3 shadow-2xl backdrop-blur-2xl">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
             <input
@@ -235,60 +273,76 @@ export function Navbar() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari turnamen, tim, atau username pemain..."
-              className="input-field pl-9 pr-8 text-xs"
+              className="input-field pl-9 pr-16 text-xs"
             />
-            <button
-              type="button"
-              aria-label="Tutup pencarian"
-              onClick={() => {
-                setSearchOpen(false);
-                setSearchQuery("");
-                setSearchResults(null);
-              }}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+            {searchQuery ? (
+              <button
+                type="button"
+                aria-label="Hapus kata kunci"
+                onClick={() => {
+                  setSearchQuery("");
+                  setSearchResults(null);
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-white/[0.12] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-[#636A75] sm:inline-block">
+                Esc
+              </kbd>
+            )}
           </div>
-          {searching ? (
-            <p className="mt-2 px-1 text-xs text-[#636A75]">Mencari...</p>
+          {!searchQuery.trim() ? (
+            <p className="mt-2.5 px-1 pb-1 text-center text-xs text-[#636A75]">
+              Ketik untuk mencari turnamen, tim, atau pemain...
+            </p>
+          ) : searching ? (
+            <p className="mt-2.5 px-1 pb-1 text-xs text-[#636A75]">Mencari...</p>
           ) : searchResults ? (
-            <div className="mt-2 max-h-72 space-y-2.5 overflow-y-auto px-1 text-xs">
+            <div className="mt-2.5 max-h-80 space-y-3 overflow-y-auto px-1 text-xs">
               {searchResults.tournaments.length === 0 &&
                 searchResults.teams.length === 0 &&
                 searchResults.users.length === 0 ? (
-                <p className="py-2 text-center text-[#636A75]">Tidak ada hasil ditemukan.</p>
+                <p className="py-3 text-center text-[#636A75]">Tidak ada hasil ditemukan.</p>
               ) : null}
               {searchResults.tournaments.length > 0 ? (
                 <div className="space-y-1">
-                  <div className="font-mono text-[10px] uppercase text-[#636A75]">Turnamen</div>
+                  <div className="px-2 font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
+                    Turnamen
+                  </div>
                   {searchResults.tournaments.map((t) => (
                     <Link
                       key={t.id}
                       href={`/tournaments/${t.id}`}
                       onClick={() => setSearchOpen(false)}
-                      className="flex items-center justify-between rounded px-2 py-1.5 text-[#F4F6F8] hover:bg-white/[0.06]"
+                      className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-[#F4F6F8] transition-colors hover:bg-white/[0.06]"
                     >
-                      <span className="truncate">{t.name}</span>
-                      <span className="ml-2 font-mono text-[10px] text-[#9A9FA8]">{t.status}</span>
+                      <span className="truncate font-medium">{t.name}</span>
+                      <StatusBadge status={t.status} />
                     </Link>
                   ))}
                 </div>
               ) : null}
               {searchResults.teams.length > 0 ? (
                 <div className="space-y-1">
-                  <div className="font-mono text-[10px] uppercase text-[#636A75]">Tim</div>
+                  <div className="px-2 font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
+                    Tim
+                  </div>
                   {searchResults.teams.map((tm) => (
                     <Link
                       key={tm.id}
                       href={`/teams/${tm.id}`}
                       onClick={() => setSearchOpen(false)}
-                      className="flex items-center justify-between rounded px-2 py-1.5 text-[#F4F6F8] hover:bg-white/[0.06]"
+                      className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-[#F4F6F8] transition-colors hover:bg-white/[0.06]"
                     >
-                      <span className="truncate">
-                        [{tm.tag}] {tm.name}
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="shrink-0 rounded border border-white/[0.12] bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#CBD2DC]">
+                          {tm.tag}
+                        </span>
+                        <span className="truncate font-medium">{tm.name}</span>
                       </span>
-                      <span className="ml-2 font-mono text-[10px] text-[#9A9FA8]">
+                      <span className="shrink-0 font-mono text-[10px] text-[#9A9FA8]">
                         {tm.member_count} anggota
                       </span>
                     </Link>
@@ -297,19 +351,32 @@ export function Navbar() {
               ) : null}
               {searchResults.users.length > 0 ? (
                 <div className="space-y-1">
-                  <div className="font-mono text-[10px] uppercase text-[#636A75]">Pengguna</div>
+                  <div className="px-2 font-mono text-[10px] uppercase tracking-wider text-[#636A75]">
+                    Pengguna
+                  </div>
                   {searchResults.users.map((u) => (
                     <Link
                       key={u.user_id}
                       href={`/profile/${u.user_id}`}
                       onClick={() => setSearchOpen(false)}
-                      className="flex items-center justify-between rounded px-2 py-1.5 text-[#F4F6F8] hover:bg-white/[0.06]"
+                      className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-[#F4F6F8] transition-colors hover:bg-white/[0.06]"
                     >
-                      <span className="truncate">
-                        {u.display_name || u.username}{" "}
-                        <span className="font-mono text-[10px] text-[#636A75]">@{u.username}</span>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <UserAvatar
+                          username={u.username}
+                          avatarUrl={u.avatar_url}
+                          size="xs"
+                        />
+                        <span className="truncate font-medium">
+                          {u.display_name || u.username}{" "}
+                          <span className="font-mono text-[10px] font-normal text-[#636A75]">
+                            @{u.username}
+                          </span>
+                        </span>
                       </span>
-                      <span className="ml-2 font-mono text-[10px] text-[#9A9FA8]">{u.role}</span>
+                      <span className="shrink-0 font-mono text-[10px] uppercase text-[#9A9FA8]">
+                        {u.role}
+                      </span>
                     </Link>
                   ))}
                 </div>

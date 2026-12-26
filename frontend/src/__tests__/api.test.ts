@@ -36,6 +36,7 @@ describe("API client & JWT storage", () => {
     expect(data).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0];
+    expect(init.credentials).toBe("include");
     expect((init.headers as Headers).get("Authorization")).toBe("Bearer abc.123.xyz");
   });
 

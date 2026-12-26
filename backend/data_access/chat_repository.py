@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from models import ChatMessage, ChatRoom
+from models import ChatMessage, ChatRoom, ChatRoomMute
 
 
 class ChatRepository:
@@ -12,6 +12,9 @@ class ChatRepository:
 
     def get_room(self, room_id: int) -> ChatRoom | None:
         return self.db.get(ChatRoom, room_id)
+
+    def get_message(self, message_id: int) -> ChatMessage | None:
+        return self.db.get(ChatMessage, message_id)
 
     def find_room_by_match(self, match_id: int) -> ChatRoom | None:
         stmt = select(ChatRoom).where(ChatRoom.match_id == match_id)
@@ -34,6 +37,10 @@ class ChatRepository:
         self.db.add(message)
         self.db.flush()
         return message
+
+    def delete(self, obj) -> None:
+        self.db.delete(obj)
+        self.db.flush()
 
     def commit(self) -> None:
         self.db.commit()
@@ -67,3 +74,82 @@ class ChatRepository:
         stmt = select(func.count()).select_from(ChatMessage).where(
             ChatMessage.sender_id == sender_id, ChatMessage.created_at >= cutoff)
         return self.db.scalar(stmt) or 0
+
+    def list_recent_by_sender_in_room(
+        self, room_id: int, sender_id: int, seconds: int
+    ) -> list[ChatMessage]:
+        cutoff = datetime.now(timezone.utc) - timedelta(seconds=seconds)
+        stmt = (
+            select(ChatMessage)
+            .where(
+                ChatMessage.room_id == room_id,
+                ChatMessage.sender_id == sender_id,
+                ChatMessage.created_at >= cutoff,
+            )
+            .order_by(ChatMessage.id.desc())
+            .limit(10)
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def get_active_mute(self, room_id: int, user_id: int, now: datetime) -> ChatRoomMute | None:
+        stmt = select(ChatRoomMute).where(
+            ChatRoomMute.room_id == room_id,
+            ChatRoomMute.user_id == user_id,
+            ChatRoomMute.muted_until > now,
+        )
+        return self.db.scalars(stmt).first()
+
+    def upsert_mute(
+        self,
+        room_id: int,
+        user_id: int,
+        muted_until: datetime,
+        muted_by: int | None,
+        reason: str | None,
+    ) -> ChatRoomMute:
+        existing = self.db.scalars(
+            select(ChatRoomMute).where(
+                ChatRoomMute.room_id == room_id,
+                ChatRoomMute.user_id == user_id,
+            )
+        ).first()
+        if existing is not None:
+            existing.muted_until = muted_until
+            existing.muted_by = muted_by
+            existing.reason = reason
+            self.db.flush()
+            return existing
+        mute = ChatRoomMute(
+            room_id=room_id,
+            user_id=user_id,
+            muted_until=muted_until,
+            muted_by=muted_by,
+            reason=reason,
+        )
+        self.db.add(mute)
+        self.db.flush()
+        return mute
+
+    def remove_mute(self, room_id: int, user_id: int) -> bool:
+        existing = self.db.scalars(
+            select(ChatRoomMute).where(
+                ChatRoomMute.room_id == room_id,
+                ChatRoomMute.user_id == user_id,
+            )
+        ).first()
+        if existing is None:
+            return False
+        self.db.delete(existing)
+        self.db.flush()
+        return True
+
+    def list_active_mutes(self, room_id: int, now: datetime) -> list[ChatRoomMute]:
+        stmt = (
+            select(ChatRoomMute)
+            .where(
+                ChatRoomMute.room_id == room_id,
+                ChatRoomMute.muted_until > now,
+            )
+            .order_by(ChatRoomMute.muted_until.desc())
+        )
+        return list(self.db.scalars(stmt).all())

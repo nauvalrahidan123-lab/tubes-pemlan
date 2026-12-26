@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
@@ -94,13 +96,36 @@ class SocialRepository:
         author_id: int | None = None,
         limit: int = 20,
         offset: int = 0,
+        include_hidden: bool = False,
     ) -> list[Post]:
         stmt = select(Post).options(joinedload(Post.author), joinedload(Post.game))
+        if not include_hidden:
+            stmt = stmt.where(Post.is_hidden.is_(False))
         if game_id is not None:
             stmt = stmt.where(Post.game_id == game_id)
         if author_id is not None:
             stmt = stmt.where(Post.author_id == author_id)
         stmt = stmt.order_by(Post.id.desc()).limit(limit).offset(offset)
+        return list(self.db.scalars(stmt).all())
+
+    def list_recent_posts_by_author(self, author_id: int, seconds: int) -> list[Post]:
+        cutoff = datetime.now(timezone.utc) - timedelta(seconds=seconds)
+        stmt = (
+            select(Post)
+            .where(Post.author_id == author_id, Post.created_at >= cutoff)
+            .order_by(Post.id.desc())
+            .limit(10)
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def list_recent_comments_by_author(self, author_id: int, seconds: int) -> list[PostComment]:
+        cutoff = datetime.now(timezone.utc) - timedelta(seconds=seconds)
+        stmt = (
+            select(PostComment)
+            .where(PostComment.author_id == author_id, PostComment.created_at >= cutoff)
+            .order_by(PostComment.id.desc())
+            .limit(20)
+        )
         return list(self.db.scalars(stmt).all())
 
     def count_user_posts(self, user_id: int) -> int:
@@ -315,3 +340,25 @@ class SocialRepository:
             stmt = stmt.where(ContentReport.status == status)
         stmt = stmt.order_by(ContentReport.id.desc()).limit(limit).offset(offset)
         return list(self.db.scalars(stmt).all())
+
+    def find_open_report_by_reporter(
+        self, reporter_id: int, target_type: str, target_id: int
+    ) -> ContentReport | None:
+        stmt = select(ContentReport).where(
+            ContentReport.reporter_id == reporter_id,
+            ContentReport.target_type == target_type,
+            ContentReport.target_id == target_id,
+            ContentReport.status == "open",
+        )
+        return self.db.scalars(stmt).first()
+
+    def count_unique_open_reporters(self, target_type: str, target_id: int) -> int:
+        stmt = (
+            select(func.count(func.distinct(ContentReport.reporter_id)))
+            .where(
+                ContentReport.target_type == target_type,
+                ContentReport.target_id == target_id,
+                ContentReport.status == "open",
+            )
+        )
+        return self.db.scalar(stmt) or 0

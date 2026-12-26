@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
@@ -12,6 +12,7 @@ import type { GameOut, RegistrationFieldDef, TournamentOut } from "@/lib/types";
 export default function NewTournamentPage() {
   const router = useRouter();
   const { user } = useAuth();
+  const topAlertRef = useRef<HTMLDivElement | null>(null);
 
   const [games, setGames] = useState<GameOut[]>([]);
   const [name, setName] = useState("");
@@ -43,6 +44,16 @@ export default function NewTournamentPage() {
 
   const selectedGame = games.find((g) => g.id === gameId);
   const isBrGame = selectedGame?.scoring_type === "battle_royale_points";
+  const needsEmailVerification = Boolean(
+    user && user.role !== "admin" && user.email_verified === false && !isPrivate
+  );
+
+  function scrollToTopAlert() {
+    window.requestAnimationFrame(() => {
+      topAlertRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
 
   useEffect(() => {
     apiFetch<GameOut[]>("/api/games", { token: null })
@@ -109,6 +120,13 @@ export default function NewTournamentPage() {
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
+    if (needsEmailVerification) {
+      setError(
+        "Verifikasi email kamu di halaman Profil terlebih dahulu sebelum membuat turnamen publik."
+      );
+      scrollToTopAlert();
+      return;
+    }
     setCreating(true);
     setError(null);
     try {
@@ -148,6 +166,7 @@ export default function NewTournamentPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal membuat turnamen.");
       setCreating(false);
+      scrollToTopAlert();
     }
   }
 
@@ -167,7 +186,7 @@ export default function NewTournamentPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5 pb-8">
+    <div ref={topAlertRef} className="mx-auto max-w-3xl scroll-mt-20 space-y-5 pb-8">
       <div className="flex items-center justify-between gap-3">
         <div className="space-y-1">
           <Link
@@ -186,9 +205,17 @@ export default function NewTournamentPage() {
       {error ? (
         <div
           role="alert"
-          className="rounded-xl border border-[#FF4655]/40 bg-[#FF4655]/10 px-4 py-3 text-sm text-[#FF858F]"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FF4655]/40 bg-[#FF4655]/10 px-4 py-3 text-sm text-[#FF858F]"
         >
-          {error}
+          <span>{error}</span>
+          {(error.includes("Profil") || error.includes("Verifikasi")) ? (
+            <Link
+              href={`/profile/${user.id}`}
+              className="shrink-0 rounded-lg border border-[#FF4655]/40 bg-black/20 px-3 py-1 text-xs font-semibold text-white transition-colors hover:bg-black/35"
+            >
+              Buka Profil
+            </Link>
+          ) : null}
         </div>
       ) : null}
 

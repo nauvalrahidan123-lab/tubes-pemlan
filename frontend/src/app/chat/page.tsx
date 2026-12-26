@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Archive, ArrowLeft, ImagePlus, Lock, Search, Send, Trophy, X } from "lucide-react";
+import { Archive, ArrowLeft, ImagePlus, Lock, Search, Send, Trash2, Trophy, VolumeX, X } from "lucide-react";
 import type { Socket } from "socket.io-client";
 import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -10,7 +10,7 @@ import { createBattleHubSocket } from "@/lib/ws";
 import { ModalPortal } from "@/components/ModalPortal";
 import { Toast } from "@/components/Toast";
 import { UserAvatar } from "@/components/UserAvatar";
-import type { ChatMessageOut, ChatRoomOut } from "@/lib/types";
+import type { ChatMessageOut, ChatRoomMuteOut, ChatRoomOut } from "@/lib/types";
 
 const MAX_LENGTH = 500;
 const PAGE_SIZE = 50;
@@ -85,7 +85,69 @@ export default function ChatPage() {
   const [sending, setSending] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [mobileShowChat, setMobileShowChat] = useState(false);
+  const [roomMutes, setRoomMutes] = useState<ChatRoomMuteOut[]>([]);
   const [error, setError] = useState<string | null>(null);
+
+  const loadRoomMutes = useCallback(async (roomId: number, canModerate?: boolean) => {
+    if (!canModerate) {
+      setRoomMutes([]);
+      return;
+    }
+    try {
+      const list = await apiFetch<ChatRoomMuteOut[]>(`/api/chat/rooms/${roomId}/mutes`);
+      setRoomMutes(list);
+    } catch {
+      setRoomMutes([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!activeRoom?.id || !user) {
+      setRoomMutes([]);
+      return;
+    }
+    void loadRoomMutes(activeRoom.id, activeRoom.can_moderate);
+  }, [activeRoom?.id, activeRoom?.can_moderate, user, loadRoomMutes]);
+
+  async function handleDeleteChatMessage(messageId: number) {
+    if (!activeRoom) return;
+    setError(null);
+    try {
+      await apiFetch(`/api/chat/rooms/${activeRoom.id}/messages/${messageId}`, { method: "DELETE" });
+      setMessages((prev) => prev.filter((m) => m.id !== messageId));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal menghapus pesan.");
+    }
+  }
+
+  async function handleMuteUser(targetUserId: number, durationMinutes = 10) {
+    if (!activeRoom) return;
+    setError(null);
+    try {
+      await apiFetch(`/api/chat/rooms/${activeRoom.id}/mutes`, {
+        method: "POST",
+        body: JSON.stringify({
+          user_id: targetUserId,
+          duration_minutes: durationMinutes,
+          reason: "Moderasi moderator room",
+        }),
+      });
+      await loadRoomMutes(activeRoom.id, activeRoom.can_moderate);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal memute pengguna.");
+    }
+  }
+
+  async function handleUnmuteUser(targetUserId: number) {
+    if (!activeRoom) return;
+    setError(null);
+    try {
+      await apiFetch(`/api/chat/rooms/${activeRoom.id}/mutes/${targetUserId}`, { method: "DELETE" });
+      await loadRoomMutes(activeRoom.id, activeRoom.can_moderate);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal melepas mute pengguna.");
+    }
+  }
 
   useEffect(() => {
     if (!highlightedMsgId) return;
@@ -291,9 +353,17 @@ export default function ChatPage() {
       }, 2500);
     };
 
+    const handleChatMessageDeleted = (data?: { room_id?: number; message_id?: number }) => {
+      if (!data?.room_id || !data?.message_id) return;
+      if (data.room_id === activeRoomIdRef.current) {
+        setMessages((prev) => prev.filter((m) => m.id !== data.message_id));
+      }
+    };
+
     socket.on("init", handleInit);
     socket.on("online_count", handleOnline);
     socket.on("chat_message", handleChatMessage);
+    socket.on("chat_message_deleted", handleChatMessageDeleted);
     socket.on("chat_typing", handleTyping);
 
     const timers = typingTimerRef.current;
@@ -302,6 +372,7 @@ export default function ChatPage() {
       socket.off("init", handleInit);
       socket.off("online_count", handleOnline);
       socket.off("chat_message", handleChatMessage);
+      socket.off("chat_message_deleted", handleChatMessageDeleted);
       socket.off("chat_typing", handleTyping);
       socket.disconnect();
       socketRef.current = null;
@@ -795,6 +866,27 @@ export default function ChatPage() {
                 ) : null}
               </div>
 
+              {activeRoom.can_moderate && roomMutes.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.06] bg-[#FBBF24]/[0.04] px-4 py-2 text-[11px] text-[#FDE68A]">
+                  <span className="font-semibold">Sedang di-mute:</span>
+                  {roomMutes.map((mu) => (
+                    <span
+                      key={mu.id}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#FBBF24]/30 bg-black/20 px-2.5 py-0.5"
+                    >
+                      <span>@{mu.username}</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleUnmuteUser(mu.user_id)}
+                        className="font-semibold text-white underline-offset-2 hover:underline"
+                      >
+                        Unmute
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+
               <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
                 {hasMoreMessages ? (
                   <div className="flex justify-center pb-1">
@@ -841,6 +933,38 @@ export default function ChatPage() {
                                 })
                                 : ""}
                             </span>
+                            {activeRoom.can_moderate && !isMe ? (
+                              <span className="ml-1 inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  title="Hapus pesan spam"
+                                  aria-label="Hapus pesan spam"
+                                  onClick={() => void handleDeleteChatMessage(m.id)}
+                                  className="rounded p-0.5 text-[#636A75] transition-colors hover:text-[#FF858F]"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Mute 10 menit"
+                                  aria-label="Mute 10 menit"
+                                  onClick={() => void handleMuteUser(m.sender_id, 10)}
+                                  className="rounded p-0.5 text-[#636A75] transition-colors hover:text-[#FDE68A]"
+                                >
+                                  <VolumeX className="h-3 w-3" />
+                                </button>
+                              </span>
+                            ) : isMe ? (
+                              <button
+                                type="button"
+                                title="Hapus pesan saya"
+                                aria-label="Hapus pesan saya"
+                                onClick={() => void handleDeleteChatMessage(m.id)}
+                                className="rounded p-0.5 text-[#636A75] transition-colors hover:text-[#FF858F]"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            ) : null}
                           </div>
                           <div
                             className={`space-y-2 rounded-2xl border px-3.5 py-2 text-sm transition-shadow ${isMe

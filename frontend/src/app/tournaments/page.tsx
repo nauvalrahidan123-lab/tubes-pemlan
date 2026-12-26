@@ -122,9 +122,8 @@ export default function TournamentsPage() {
       <SpotlightCard key={`${keyPrefix}${t.id}`} className="group">
         <Link
           href={`/tournaments/${t.id}`}
-          className={`relative flex flex-wrap items-center justify-between gap-4 overflow-hidden px-5 py-4 ${
-            isMine ? "mine-tournament-row border-l-2 border-l-[#FBBF24]" : ""
-          }`}
+          className={`relative flex flex-wrap items-center justify-between gap-4 overflow-hidden px-5 py-4 ${isMine ? "mine-tournament-row border-l-2 border-l-[#FBBF24]" : ""
+            }`}
         >
           {/* Blended compact middle-right per-game artwork */}
           {gameTheme.bannerSrc ? (
@@ -347,13 +346,45 @@ export default function TournamentsPage() {
           ) : null}
         </div>
       ) : (() => {
-        const myTournaments = user
-          ? tournaments.filter((t) => t.organizer_id === user.id || joinedIds.has(t.id))
-          : [];
-        const myIdSet = new Set(myTournaments.map((t) => t.id));
-        const otherTournaments = myTournaments.length > 0
-          ? tournaments.filter((t) => !myIdSet.has(t.id))
-          : tournaments;
+        const isArchivedTab = statusFilter === "finished" || statusFilter === "cancelled";
+        const isMineTournament = (t: TournamentOut) =>
+          Boolean(user && (t.organizer_id === user.id || joinedIds.has(t.id)));
+        const myTournaments =
+          !isArchivedTab && user
+            ? tournaments.filter(
+                (t) =>
+                  isMineTournament(t) &&
+                  t.status !== "finished" &&
+                  t.status !== "cancelled"
+              )
+            : [];
+        const otherTournaments = isArchivedTab
+          ? tournaments
+          : tournaments.filter((t) => !isMineTournament(t));
+
+        if (myTournaments.length === 0 && otherTournaments.length === 0) {
+          return (
+            <div className="surface-panel flex flex-col items-center gap-3 p-10 text-center">
+              <Trophy className="h-8 w-8 text-[#636A75]" />
+              <p className="text-sm text-[#9A9FA8]">Tidak ada turnamen aktif pada filter ini.</p>
+              {hasActiveFilter ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter("all");
+                    setGameFilter("all");
+                    setSearchQuery("");
+                    setDebouncedQuery("");
+                  }}
+                  className="btn-secondary text-xs"
+                >
+                  Reset Filter
+                </button>
+              ) : null}
+            </div>
+          );
+        }
+
         return (
           <div className="space-y-6">
             {myTournaments.length > 0 ? (

@@ -76,6 +76,7 @@ def _register_and_login(client: TestClient, username: str, email: str, role: str
     tok = client.post("/api/auth/login", json={"email": email, "password": "Password1"}).json()[
         "access_token"
     ]
+    client.cookies.clear()
     return {"user": user, "headers": {"Authorization": f"Bearer {tok}"}}
 
 

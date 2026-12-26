@@ -71,6 +71,7 @@ def signup(client, username, role="player"):
     token = client.post(
         "/api/auth/login", json={"email": email, "password": PASSWORD}
     ).json()["access_token"]
+    client.cookies.clear()
     return {
         "id": r.json()["id"],
         "username": username,
@@ -98,6 +99,7 @@ def create_admin(client, session_factory, username="superadmin"):
     token = client.post(
         "/api/auth/login", json={"email": email, "password": PASSWORD}
     ).json()["access_token"]
+    client.cookies.clear()
     return {"id": uid, "username": username, "headers": {"Authorization": f"Bearer {token}"}}
 
 
@@ -280,7 +282,7 @@ def test_a4_rate_limit_change_password_moderation_and_user_status():
             ).status_code
             == 403
         )
-        # Deactivate -> login & active JWT return 403
+        # Deactivate -> active session/JWT revoked (401) & login returns 403
         assert (
             client.patch(
                 f"/api/admin/users/{target_id}/status",
@@ -289,14 +291,14 @@ def test_a4_rate_limit_change_password_moderation_and_user_status():
             ).status_code
             == 200
         )
-        assert client.get("/api/auth/me", headers=hdr).status_code == 403
+        assert client.get("/api/auth/me", headers=hdr).status_code == 401
         assert (
             client.post(
                 "/api/auth/login", json={"email": "rl1@mail.com", "password": "NewPassword1"}
             ).status_code
             == 403
         )
-        # Reactivate -> works again
+        # Reactivate -> old session remains revoked (401), new login works (200)
         assert (
             client.patch(
                 f"/api/admin/users/{target_id}/status",
@@ -305,7 +307,14 @@ def test_a4_rate_limit_change_password_moderation_and_user_status():
             ).status_code
             == 200
         )
-        assert client.get("/api/auth/me", headers=hdr).status_code == 200
+        assert client.get("/api/auth/me", headers=hdr).status_code == 401
+        new_login = client.post(
+            "/api/auth/login", json={"email": "rl1@mail.com", "password": "NewPassword1"}
+        )
+        assert new_login.status_code == 200
+        new_hdr = {"Authorization": f"Bearer {new_login.json()['access_token']}"}
+        client.cookies.clear()
+        assert client.get("/api/auth/me", headers=new_hdr).status_code == 200
 
 
 def test_b1_cancel_tournament_schedule_readonly_chat_and_admin_override(env):

@@ -43,6 +43,7 @@ def _reg_login(client: TestClient, username: str, email: str, role: str = "playe
     tok = client.post("/api/auth/login", json={"email": email, "password": "Password1"}).json()[
         "access_token"
     ]
+    client.cookies.clear()
     return {"user": r.json(), "headers": {"Authorization": f"Bearer {tok}"}}
 
 
@@ -57,6 +58,7 @@ def _create_admin(client: TestClient, sf, username: str = "admin_e", email: str 
     tok = client.post("/api/auth/login", json={"email": email, "password": "Password1"}).json()[
         "access_token"
     ]
+    client.cookies.clear()
     info["user"]["role"] = "admin"
     info["headers"] = {"Authorization": f"Bearer {tok}"}
     return info

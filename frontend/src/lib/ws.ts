@@ -8,6 +8,7 @@ export function getWsUrl(): string {
 export function createBattleHubSocket(tokenOverride?: string | null): Socket {
   const token = tokenOverride !== undefined ? tokenOverride : getStoredToken();
   return io(getWsUrl(), {
+    withCredentials: true,
     transports: ["websocket", "polling"],
     auth: token ? { token } : undefined,
     autoConnect: true,

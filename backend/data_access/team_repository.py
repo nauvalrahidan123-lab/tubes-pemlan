@@ -216,3 +216,38 @@ class TeamRepository:
             .limit(limit)
         )
         return list(self.db.scalars(stmt).all())
+
+    def count_user_teams(self, user_id: int) -> int:
+        stmt = select(func.count()).select_from(TeamMember).where(TeamMember.user_id == user_id)
+        return self.db.scalar(stmt) or 0
+
+    def count_user_teams_in_game(self, user_id: int, game_id: int) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(TeamMember)
+            .join(Team, Team.id == TeamMember.team_id)
+            .where(TeamMember.user_id == user_id, Team.game_id == game_id)
+        )
+        return self.db.scalar(stmt) or 0
+
+    def count_pending_join_requests_by_user(self, user_id: int) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(TeamJoinRequest)
+            .where(
+                TeamJoinRequest.user_id == user_id,
+                TeamJoinRequest.status == "pending",
+            )
+        )
+        return self.db.scalar(stmt) or 0
+
+    def has_game_account(self, user_id: int, game_id: int) -> bool:
+        stmt = (
+            select(UserGameAccount.id)
+            .where(
+                UserGameAccount.user_id == user_id,
+                UserGameAccount.game_id == game_id,
+            )
+            .limit(1)
+        )
+        return self.db.scalars(stmt).first() is not None

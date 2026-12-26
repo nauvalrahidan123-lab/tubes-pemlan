@@ -30,20 +30,21 @@ from schemas.api_schemas import (
     AuditLogOut, AuditSummaryOut, BattleRoyaleCorrectionRequest, BattleRoyaleRoundOut,
     BattleRoyaleRoundRequest, ChangePasswordRequest, ChatRoomCreate, ChatRoomOut, CommentCreate,
     CommentOut, ContentReportCreate, ContentReportOut, ContentReportUpdate,
-    DashboardOut, FollowOut, FollowUserOut,
-    GameCreate, GameOut, GlobalSearchOut, LeaderboardRow, LikeOut, LoginRequest,
+    DashboardOut, EmailVerificationRequestOut, EmailVerifyIn, FollowOut, FollowUserOut,
+    GameCreate, GameOut, GlobalSearchOut, LeaderboardRow, LikeOut, LoginRequest, LogoutAllOut,
     MatchEvidenceUploadOut, MatchEvidenceUploadRequest, MatchMetaUpdate,
     MatchOut, MatchRejectRequest, MatchWalkoverRequest, MessageOut, NotificationOut,
-    NotificationReadAllOut, PostCreate, PostDetailOut, PostImageUploadRequest, PostOut, ProfileUpdate, RegisterRequest,
+    NotificationReadAllOut, PostCreate, PostDetailOut, PostImageUploadRequest, PostOut, PostVisibilityUpdate, ProfileUpdate, RegisterRequest,
     RegistrationOut, RegistrationRejectRequest, ReportOut, ResultCreate, ResultOut,
     ScoreCorrectionRequest, SearchUserOut, StatusChange, TokenResponse,
     TournamentAnnouncementCreate, TournamentAnnouncementOut,
     TournamentCreate, TournamentDetailOut, TournamentOut, TournamentStaffAdd, TournamentStaffOut,
     TournamentUpdate, TrophyOut, UserGameAccountOut, UserGameAccountUpsert, UserHistoryOut,
-    UserOut, UserProfileOut, UserStatusUpdate,
-    RegistrationCreate, ChatCreate, ChatMessageOut, TeamCreate, TeamDetailOut,
+    UserOut, UserProfileOut, UserSessionOut, UserStatusUpdate,
+    RegistrationCreate, ChatCreate, ChatMessageOut, ChatMuteCreate, ChatMuteOut, TeamCreate, TeamDetailOut,
     TeamGuestAdd, TeamGuestOut, TeamHistoryOut, TeamJoinByCodeRequest, TeamMemberAdd, TeamOut, TeamTransferLeaderRequest, TeamUpdate, TeamJoinRequestOut,
 )
+from security import SESSION_COOKIE_NAME, cookie_samesite, cookie_secure, session_expire_days
 from ai_evaluator.schemas import EvaluationResult
 from ai_evaluator.service import EvaluationService
 
@@ -97,14 +98,109 @@ def register_user(body: RegisterRequest, request: Request,
     return user
 
 
+def _set_session_cookie(response: Response, raw_token: str) -> None:
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=raw_token,
+        httponly=True,
+        secure=cookie_secure(),
+        samesite=cookie_samesite(),
+        max_age=session_expire_days() * 86400,
+        path="/",
+    )
+
+
+def _clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        samesite=cookie_samesite(),
+        secure=cookie_secure(),
+    )
+
+
 @router.post("/auth/login", response_model=TokenResponse, tags=["Auth"])
-def login(body: LoginRequest, request: Request,
+def login(body: LoginRequest, request: Request, response: Response,
           auth: AuthService = Depends(get_auth_service),
           limiter: IRateLimiter = Depends(get_rate_limiter)):
     limiter.check_and_record(
         f"login:{_client_ip(request)}:{body.email.lower()}", limit=10, window_seconds=60
     )
-    return TokenResponse(access_token=auth.login(body.email, body.password))
+    user_agent = (request.headers.get("user-agent") or "")[:255] or None
+    access_token, raw_session_token, session = auth.login_with_session(
+        body.email,
+        body.password,
+        ip_address=_client_ip(request),
+        user_agent=user_agent,
+    )
+    _set_session_cookie(response, raw_session_token)
+    request.state.user_id = session.user_id
+    _label(request, f"LOGIN_USER user={session.user_id}")
+    return TokenResponse(access_token=access_token)
+
+
+@router.post("/auth/logout", response_model=MessageOut, tags=["Auth"])
+def logout(request: Request, response: Response,
+           user: User | None = Depends(get_optional_current_user),
+           auth: AuthService = Depends(get_auth_service)):
+    auth.logout(
+        session_id=getattr(request.state, "session_id", None),
+        raw_session_token=request.cookies.get(SESSION_COOKIE_NAME),
+    )
+    _clear_session_cookie(response)
+    if user is not None:
+        _label(request, f"LOGOUT_USER user={user.id}")
+    return MessageOut(message="Berhasil keluar dari sesi")
+
+
+@router.get("/auth/sessions", response_model=list[UserSessionOut], tags=["Auth"])
+def list_my_sessions(request: Request,
+                     user: User = Depends(get_current_user),
+                     auth: AuthService = Depends(get_auth_service)):
+    current_sid = getattr(request.state, "session_id", None)
+    sessions = auth.list_sessions(user.id)
+    return [
+        UserSessionOut(
+            id=s.id,
+            ip_address=s.ip_address,
+            user_agent=s.user_agent,
+            created_at=s.created_at,
+            last_seen_at=s.last_seen_at,
+            expires_at=s.expires_at,
+            is_current=(s.id == current_sid),
+        )
+        for s in sessions
+    ]
+
+
+@router.delete("/auth/sessions/{session_id}", response_model=MessageOut, tags=["Auth"])
+def revoke_my_session(session_id: int, request: Request, response: Response,
+                      user: User = Depends(get_current_user),
+                      auth: AuthService = Depends(get_auth_service)):
+    auth.revoke_session(user.id, session_id)
+    if session_id == getattr(request.state, "session_id", None):
+        _clear_session_cookie(response)
+    _label(request, f"REVOKE_SESSION session={session_id}")
+    return MessageOut(message="Sesi berhasil dihentikan")
+
+
+@router.post("/auth/logout-all", response_model=LogoutAllOut, tags=["Auth"])
+def logout_all_sessions(
+    request: Request,
+    response: Response,
+    include_current: bool = Query(default=False),
+    user: User = Depends(get_current_user),
+    auth: AuthService = Depends(get_auth_service),
+):
+    current_sid = getattr(request.state, "session_id", None)
+    count = auth.logout_all(user.id, except_session_id=None if include_current else current_sid)
+    if include_current:
+        _clear_session_cookie(response)
+    _label(request, f"LOGOUT_ALL user={user.id} count={count}")
+    return LogoutAllOut(
+        message="Semua sesi berhasil dihentikan" if include_current else "Sesi lain berhasil dihentikan",
+        revoked_count=count,
+    )
 
 
 @router.get("/auth/me", response_model=UserOut, tags=["Auth"])
@@ -117,15 +213,45 @@ def me(user: User = Depends(get_current_user),
         "email": user.email,
         "role": user.role,
         "is_active": user.is_active,
+        "email_verified": bool(getattr(user, "email_verified", False)),
         "avatar_url": prof.avatar_url if prof is not None else None,
     }
+
+
+@router.post("/auth/email/request-verification", response_model=EmailVerificationRequestOut, tags=["Auth"])
+def request_email_verification(
+    user: User = Depends(get_current_user),
+    auth: AuthService = Depends(get_auth_service),
+    limiter: IRateLimiter = Depends(get_rate_limiter),
+):
+    limiter.check_and_record(f"email_verify_req:{user.id}", limit=3, window_seconds=600)
+    return auth.request_email_verification(user.id)
+
+
+@router.post("/auth/email/verify", response_model=MessageOut, tags=["Auth"])
+def verify_email_code(
+    body: EmailVerifyIn,
+    request: Request,
+    user: User = Depends(get_current_user),
+    auth: AuthService = Depends(get_auth_service),
+    limiter: IRateLimiter = Depends(get_rate_limiter),
+):
+    limiter.check_and_record(f"email_verify:{user.id}", limit=10, window_seconds=600)
+    auth.verify_email(user.id, body.code)
+    _label(request, f"VERIFY_EMAIL user={user.id}")
+    return MessageOut(message="Email berhasil diverifikasi")
 
 
 @router.post("/auth/change-password", response_model=MessageOut, tags=["Auth"])
 def change_password(body: ChangePasswordRequest, request: Request,
                     user: User = Depends(get_current_user),
                     auth: AuthService = Depends(get_auth_service)):
-    auth.change_password(user.id, body.current_password, body.new_password)
+    auth.change_password(
+        user.id,
+        body.current_password,
+        body.new_password,
+        current_session_id=getattr(request.state, "session_id", None),
+    )
     _label(request, f"CHANGE_PASSWORD user={user.id}")
     return MessageOut(message="Password berhasil diperbarui")
 
@@ -187,6 +313,17 @@ def _serialize_tournament_public(t) -> TournamentOut:
 
 
 # ================= TOURNAMENTS =================
+@router.post("/tournaments/maintenance/auto-cancel", tags=["Tournaments"])
+def trigger_auto_cancel_tournaments(
+    request: Request,
+    _admin: User = Depends(require_roles("admin")),
+    svc: TournamentService = Depends(get_tournament_service),
+):
+    count = svc.auto_cancel_expired_empty_tournaments()
+    _label(request, f"AUTO_CANCEL_TOURNAMENTS count={count}")
+    return {"cancelled_count": count}
+
+
 @router.get("/tournaments", response_model=list[TournamentOut], tags=["Tournaments"])
 def list_tournaments(
     game_id: int | None = Query(default=None, gt=0),
@@ -236,6 +373,10 @@ def get_tournament(tournament_id: int,
                    svc: TournamentService = Depends(get_tournament_service)):
     t = svc.get_tournament(tournament_id)
     if t.status == "draft" and not svc.is_official(t, viewer):
+        raise NotFoundError("Turnamen tidak ditemukan")
+    if t.status == "cancelled" and (
+        viewer is None or (viewer.role != "admin" and viewer.id != t.organizer_id)
+    ):
         raise NotFoundError("Turnamen tidak ditemukan")
     staff_role = svc.get_staff_role(t.id, viewer.id if viewer else None)
     can_see_join_code = viewer is not None and (
@@ -856,6 +997,54 @@ def send_room_message(room_id: int, body: ChatCreate, request: Request, response
     return message
 
 
+@router.delete("/chat/rooms/{room_id}/messages/{message_id}", status_code=204, tags=["Chat"])
+def delete_room_message(
+    room_id: int,
+    message_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    svc: ChatService = Depends(get_chat_service),
+):
+    svc.delete_room_message(room_id, message_id, user.id)
+    _label(request, f"DELETE_CHAT_MESSAGE room={room_id} msg={message_id}")
+
+
+@router.get("/chat/rooms/{room_id}/mutes", response_model=list[ChatMuteOut], tags=["Chat"])
+def list_room_mutes(
+    room_id: int,
+    user: User = Depends(get_current_user),
+    svc: ChatService = Depends(get_chat_service),
+):
+    return svc.list_active_mutes(room_id, user.id)
+
+
+@router.post("/chat/rooms/{room_id}/mutes", response_model=ChatMuteOut, status_code=201, tags=["Chat"])
+def mute_room_user(
+    room_id: int,
+    body: ChatMuteCreate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    svc: ChatService = Depends(get_chat_service),
+):
+    res = svc.mute_user(
+        room_id, body.user_id, user.id, duration_minutes=body.duration_minutes, reason=body.reason
+    )
+    _label(request, f"MUTE_CHAT_USER room={room_id} target={body.user_id} mins={body.duration_minutes}")
+    return res
+
+
+@router.delete("/chat/rooms/{room_id}/mutes/{target_user_id}", status_code=204, tags=["Chat"])
+def unmute_room_user(
+    room_id: int,
+    target_user_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    svc: ChatService = Depends(get_chat_service),
+):
+    svc.unmute_user(room_id, target_user_id, user.id)
+    _label(request, f"UNMUTE_CHAT_USER room={room_id} target={target_user_id}")
+
+
 # ================= NOTIFICATIONS =================
 @router.get("/notifications", response_model=list[NotificationOut], tags=["Notifications"])
 def list_notifications(unread_only: bool = Query(default=False),
@@ -882,7 +1071,9 @@ def mark_notification_read(notification_id: int,
 @router.post("/teams", response_model=TeamDetailOut, status_code=201, tags=["Teams"])
 def create_team(body: TeamCreate, request: Request,
                 user: User = Depends(get_current_user),
-                svc: TeamService = Depends(get_team_service)):
+                svc: TeamService = Depends(get_team_service),
+                limiter: IRateLimiter = Depends(get_rate_limiter)):
+    limiter.check_and_record(f"create_team:{user.id}", limit=3, window_seconds=86400)
     team = svc.create_team(user.id, body.name, body.tag, body.game_id, body.description)
     _label(request, f"CREATE_TEAM team={team['id']}")
     return team
@@ -1354,7 +1545,9 @@ async def upload_post_video(
 @router.post("/posts", response_model=PostOut, status_code=201, tags=["Social"])
 def create_post(body: PostCreate, request: Request,
                 user: User = Depends(get_current_user),
-                svc: SocialService = Depends(get_social_service)):
+                svc: SocialService = Depends(get_social_service),
+                limiter: IRateLimiter = Depends(get_rate_limiter)):
+    limiter.check_and_record(f"create_post:{user.id}", limit=3, window_seconds=600)
     post = svc.create_post(user.id, body.content, game_id=body.game_id, image_url=body.image_url)
     _label(request, f"CREATE_POST post={post['id']}")
     return post
@@ -1394,7 +1587,9 @@ def delete_post(post_id: int, request: Request,
 @router.post("/posts/{post_id}/comments", response_model=CommentOut, status_code=201, tags=["Social"])
 def add_comment(post_id: int, body: CommentCreate,
                 user: User = Depends(get_current_user),
-                svc: SocialService = Depends(get_social_service)):
+                svc: SocialService = Depends(get_social_service),
+                limiter: IRateLimiter = Depends(get_rate_limiter)):
+    limiter.check_and_record(f"create_comment:{user.id}", limit=10, window_seconds=60)
     return svc.add_comment(post_id, user.id, body.content)
 
 
@@ -1461,10 +1656,25 @@ def global_search(
 @router.post("/reports", response_model=ContentReportOut, status_code=201, tags=["Reports"])
 def create_content_report(body: ContentReportCreate, request: Request,
                           user: User = Depends(get_current_user),
-                          svc: SocialService = Depends(get_social_service)):
+                          svc: SocialService = Depends(get_social_service),
+                          limiter: IRateLimiter = Depends(get_rate_limiter)):
+    limiter.check_and_record(f"create_report:{user.id}", limit=5, window_seconds=600)
     report = svc.create_report(user.id, body.target_type, body.target_id, body.reason)
     _label(request, f"CREATE_REPORT report={report['id']} target={body.target_type}:{body.target_id}")
     return report
+
+
+@router.patch("/admin/posts/{post_id}/visibility", response_model=PostOut, tags=["Admin"])
+def set_post_visibility(
+    post_id: int,
+    body: PostVisibilityUpdate,
+    request: Request,
+    _admin: User = Depends(require_roles("admin")),
+    svc: SocialService = Depends(get_social_service),
+):
+    post = svc.set_post_visibility(post_id, body.is_hidden, reason=body.reason)
+    _label(request, f"SET_POST_VISIBILITY post={post_id} hidden={body.is_hidden}")
+    return post
 
 
 @router.get("/admin/reports", response_model=list[ContentReportOut], tags=["Admin"])

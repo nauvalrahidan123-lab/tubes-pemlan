@@ -4,7 +4,7 @@ const crypto = require("crypto");
 const express = require("express");
 const { Server } = require("socket.io");
 
-const ALLOWED_EVENTS = new Set(["notification", "tournament_update", "chat_message"]);
+const ALLOWED_EVENTS = new Set(["notification", "tournament_update", "chat_message", "chat_message_deleted"]);
 const ROOM_PATTERN = /^(user|tournament|chat_tournament|match|team):\d+$/;
 const MAX_PUBLIC_MESSAGE = 200;
 const HISTORY_LIMIT = 50;
@@ -31,7 +31,7 @@ function createRealtimeServer(options = {}) {
   app.use(express.static(path.join(__dirname, "..", "public")));
 
   const httpServer = http.createServer(app);
-  const io = new Server(httpServer, { cors: { origin: origins } });
+  const io = new Server(httpServer, { cors: { origin: origins, credentials: true } });
 
   const state = {
     guestSeq: 0,
@@ -58,14 +58,18 @@ function createRealtimeServer(options = {}) {
     && res.headers.get("x-realtime-published") === "1";
 
   // ---------- helper ke FastAPI ----------
-  function callApi(pathname, token, init = {}) {
+  function callApi(pathname, authCtx, init = {}) {
+    const token = typeof authCtx === "string" ? authCtx : authCtx && authCtx.token;
+    const cookie = authCtx && typeof authCtx === "object" ? authCtx.cookie : null;
+    const headers = {
+      "Content-Type": "application/json",
+      ...(init.headers || {}),
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (cookie) headers.Cookie = cookie;
     return fetchImpl(`${apiBaseUrl}${pathname}`, {
       ...init,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-        ...(init.headers || {}),
-      },
+      headers,
       signal: AbortSignal.timeout(5000),
     });
   }
@@ -116,15 +120,27 @@ function createRealtimeServer(options = {}) {
   // ---------- autentikasi socket (opsional: tamu boleh) ----------
   io.use(async (socket, next) => {
     const token = socket.handshake.auth && socket.handshake.auth.token;
-    if (!token) {
+    const cookie = socket.handshake.headers && socket.handshake.headers.cookie;
+    const hasSessionCookie =
+      typeof cookie === "string" && cookie.includes("battlehub_session=");
+    if (!token && !hasSessionCookie) {
       socket.data.user = null;
       return next();
     }
     try {
-      const res = await callApi("/api/auth/me", token);
-      if (!res.ok) return next(new Error("unauthorized"));
+      const authCtx = {
+        token: token || null,
+        cookie: hasSessionCookie ? cookie : null,
+      };
+      const res = await callApi("/api/auth/me", authCtx);
+      if (!res.ok) {
+        if (token) return next(new Error("unauthorized"));
+        socket.data.user = null;
+        return next();
+      }
       socket.data.user = await res.json();
-      socket.data.token = token;
+      socket.data.token = token || null;
+      socket.data.auth = authCtx;
       return next();
     } catch {
       return next(new Error("auth_service_unavailable"));
@@ -188,7 +204,7 @@ function createRealtimeServer(options = {}) {
       }
       try {
         const body = { room_type: roomType, [`${roomType}_id`]: n };
-        const roomRes = await callApi("/api/chat/rooms", socket.data.token, {
+        const roomRes = await callApi("/api/chat/rooms", socket.data.auth || socket.data.token, {
           method: "POST",
           body: JSON.stringify(body),
         });
@@ -196,7 +212,10 @@ function createRealtimeServer(options = {}) {
           return reply(ack, { ok: false, status: roomRes.status, error: await errorMessage(roomRes) });
         }
         const room = await roomRes.json();
-        const histRes = await callApi(`/api/chat/rooms/${room.id}/messages?limit=50`, socket.data.token);
+        const histRes = await callApi(
+          `/api/chat/rooms/${room.id}/messages?limit=50`,
+          socket.data.auth || socket.data.token
+        );
         if (!histRes.ok) {
           return reply(ack, { ok: false, status: histRes.status, error: await errorMessage(histRes) });
         }
@@ -257,7 +276,7 @@ function createRealtimeServer(options = {}) {
         return reply(ack, { ok: false, error: "Kamu belum bergabung ke room ini" });
       }
       try {
-        const res = await callApi(`/api/chat/rooms/${roomId}/messages`, socket.data.token, {
+        const res = await callApi(`/api/chat/rooms/${roomId}/messages`, socket.data.auth || socket.data.token, {
           method: "POST",
           body: JSON.stringify({ content: data.content }),
         });
@@ -279,7 +298,7 @@ function createRealtimeServer(options = {}) {
         return reply(ack, { ok: false, error: "Login diperlukan dan ID match harus valid" });
       }
       try {
-        const res = await callApi(`/api/matches/${n}/chat?limit=50`, socket.data.token);
+        const res = await callApi(`/api/matches/${n}/chat?limit=50`, socket.data.auth || socket.data.token);
         if (!res.ok) return reply(ack, { ok: false, status: res.status, error: await errorMessage(res) });
         socket.join(`match:${n}`);
         return reply(ack, { ok: true, history: await res.json() });
@@ -298,7 +317,7 @@ function createRealtimeServer(options = {}) {
         return reply(ack, { ok: false, error: "Masuk ke match room terlebih dahulu" });
       }
       try {
-        const res = await callApi(`/api/matches/${n}/chat`, socket.data.token, {
+        const res = await callApi(`/api/matches/${n}/chat`, socket.data.auth || socket.data.token, {
           method: "POST",
           body: JSON.stringify({ content: data.content }),
         });

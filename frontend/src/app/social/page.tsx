@@ -1726,6 +1726,35 @@ export default function SocialFeedPage() {
                 );
               })()}
 
+              {/* Hidden Post Admin Banner */}
+              {activePost.is_hidden && isAdmin ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FBBF24]/35 bg-[#FBBF24]/10 px-3.5 py-2.5 text-xs text-[#FDE68A]">
+                  <span>
+                    <strong>Tersembunyi:</strong>{" "}
+                    {activePost.hidden_reason || "Disembunyikan sementara untuk tinjauan admin."}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const updated = await apiFetch<PostOut>(
+                          `/api/admin/posts/${activePost.id}/visibility`,
+                          { method: "PATCH", body: JSON.stringify({ is_hidden: false }) }
+                        );
+                        setActivePost({ ...activePost, is_hidden: updated.is_hidden, hidden_reason: updated.hidden_reason });
+                        setNotice("Postingan ditampilkan kembali.");
+                        await loadFeed();
+                      } catch (err) {
+                        setError(err instanceof ApiError ? err.message : "Gagal menampilkan postingan.");
+                      }
+                    }}
+                    className="rounded-lg border border-[#FBBF24]/40 bg-black/25 px-3 py-1 text-[11px] font-semibold text-white hover:bg-black/40"
+                  >
+                    Tampilkan Kembali
+                  </button>
+                </div>
+              ) : null}
+
               {/* Stats Row */}
               <div className="flex items-center gap-5 border-y border-white/[0.07] py-2.5 font-mono text-xs text-[#9A9FA8]">
                 <button

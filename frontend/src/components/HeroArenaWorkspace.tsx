@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ChevronDown, Gamepad2, MessageCircle, Search, Trophy, X } from "lucide-react";
-import { formatShortDate, formatTournamentFormat, getGameTheme } from "@/lib/format";
+import { formatDateOnly, formatTournamentFormat, getGameTheme } from "@/lib/format";
 import type { GameOut, LeaderboardRow, PostOut, TournamentOut } from "@/lib/types";
 import { GameBadge } from "./GameBadge";
 import { StatusBadge } from "./StatusBadge";
@@ -204,7 +204,7 @@ export function HeroArenaWorkspace({
                         {t.start_at ? (
                           <>
                             <span className="mx-1.5">·</span>
-                            {formatShortDate(t.start_at)}
+                            {formatDateOnly(t.start_at)}
                           </>
                         ) : null}
                       </div>

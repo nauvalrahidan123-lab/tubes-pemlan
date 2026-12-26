@@ -4,12 +4,23 @@ export interface UserOut {
   email: string;
   role: "admin" | "user" | string;
   is_active?: boolean;
+  email_verified?: boolean;
   avatar_url?: string | null;
 }
 
 export interface TokenResponse {
   access_token: string;
   token_type: string;
+}
+
+export interface UserSessionOut {
+  id: number;
+  ip_address?: string | null;
+  user_agent?: string | null;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  is_current: boolean;
 }
 
 export interface GameOut {
@@ -79,6 +90,8 @@ export interface RegistrationOut {
   participant_name?: string | null;
   approval_status?: string;
   custom_answers?: Record<string, string> | null;
+  no_show_warnings?: number;
+  warning_note?: string | null;
   roster_snapshot?: RosterSnapshotItem[] | null;
 }
 
@@ -308,7 +321,18 @@ export interface ChatRoomOut {
   label: string;
   avatar_url?: string | null;
   is_read_only: boolean;
+  can_moderate?: boolean;
   created_at?: string | null;
+}
+
+export interface ChatRoomMuteOut {
+  id: number;
+  room_id: number;
+  user_id: number;
+  username: string;
+  muted_by?: number | null;
+  reason?: string | null;
+  muted_until: string;
 }
 
 export interface ChatMessageOut {
@@ -362,6 +386,7 @@ export interface UserProfileOut {
   user_id: number;
   username: string;
   role: string;
+  email_verified?: boolean;
   is_organizer?: boolean;
   display_name?: string | null;
   bio?: string | null;
@@ -417,6 +442,8 @@ export interface PostOut {
   game_name?: string | null;
   content: string;
   image_url?: string | null;
+  is_hidden?: boolean;
+  hidden_reason?: string | null;
   likes_count: number;
   comments_count: number;
   liked_by_me: boolean;

@@ -1,6 +1,7 @@
 from pathlib import Path
 import re
 
+from business_logic.anti_abuse import AntiAbusePolicy, normalize_text
 from business_logic.exceptions import (
     BusinessRuleError,
     InvalidInputError,
@@ -45,11 +46,19 @@ def _delete_local_banner(banner_url: str | None) -> None:
 class SocialService:
     """Aturan bisnis fitur sosial: profil, follow, feed, komentar, dan like."""
 
-    def __init__(self, social_repo, user_repo, tournament_repo, notifier: INotifier):
+    def __init__(
+        self,
+        social_repo,
+        user_repo,
+        tournament_repo,
+        notifier: INotifier,
+        policy: AntiAbusePolicy | None = None,
+    ):
         self.social_repo = social_repo
         self.user_repo = user_repo
         self.tournament_repo = tournament_repo
         self.notifier = notifier
+        self.policy = policy or AntiAbusePolicy()
 
     # ---------- helpers ----------
     def _require_user(self, user_id: int):
@@ -109,6 +118,8 @@ class SocialService:
             "game_name": post.game.name if post.game is not None else None,
             "content": post.content,
             "image_url": post.image_url,
+            "is_hidden": bool(getattr(post, "is_hidden", False)),
+            "hidden_reason": getattr(post, "hidden_reason", None),
             "likes_count": likes_count,
             "comments_count": comments_count,
             "liked_by_me": liked_by_me,
@@ -155,6 +166,7 @@ class SocialService:
             "user_id": user.id,
             "username": user.username,
             "role": user.role,
+            "email_verified": bool(getattr(user, "email_verified", False)),
             "is_organizer": self.tournament_repo.has_hosted_tournament(user.id),
             "display_name": profile.display_name if profile else None,
             "bio": profile.bio if profile else None,
@@ -277,6 +289,15 @@ class SocialService:
         if game_id is not None and self.tournament_repo.get_game(game_id) is None:
             raise NotFoundError(f"Game {game_id} tidak ditemukan")
 
+        norm = normalize_text(content)
+        recent_posts = self.social_repo.list_recent_posts_by_author(
+            author_id, self.policy.duplicate_window_seconds
+        )
+        if any(normalize_text(p.content) == norm for p in recent_posts):
+            raise BusinessRuleError(
+                "Konten duplikat terdeteksi. Tunggu 2 menit sebelum mengirim postingan yang sama"
+            )
+
         post = self.social_repo.add(
             Post(author_id=author_id, game_id=game_id, content=content, image_url=image_url)
         )
@@ -353,6 +374,10 @@ class SocialService:
 
     def get_post_detail(self, post_id: int, viewer_id: int | None = None) -> dict:
         post = self._require_post(post_id)
+        if getattr(post, "is_hidden", False):
+            viewer = self.user_repo.get_by_id(viewer_id) if viewer_id is not None else None
+            if viewer is None or viewer.role != "admin":
+                raise NotFoundError("Postingan sedang disembunyikan sementara untuk ditinjau admin")
         comments = self.social_repo.list_comments(post.id)
         avatar_map = self._avatar_map({post.author_id} | {c.author_id for c in comments})
         data = self._post_to_dict(
@@ -392,6 +417,15 @@ class SocialService:
             raise InvalidInputError("Komentar tidak boleh kosong")
         if len(content) > 500:
             raise InvalidInputError("Komentar maksimal 500 karakter")
+
+        norm = normalize_text(content)
+        recent_comments = self.social_repo.list_recent_comments_by_author(
+            author_id, self.policy.duplicate_window_seconds
+        )
+        if any(normalize_text(c.content) == norm for c in recent_comments):
+            raise BusinessRuleError(
+                "Komentar duplikat terdeteksi. Hindari mengirim komentar yang sama berulang kali"
+            )
 
         comment = self.social_repo.add(
             PostComment(post_id=post.id, author_id=author_id, content=content)
@@ -566,6 +600,12 @@ class SocialService:
         else:
             raise InvalidInputError(f"Tipe target '{target_type}' tidak valid")
 
+        if (
+            self.social_repo.find_open_report_by_reporter(reporter_id, target_type, target_id)
+            is not None
+        ):
+            raise BusinessRuleError("Kamu sudah melaporkan konten ini sebelumnya")
+
         report = self.social_repo.add(
             ContentReport(
                 reporter_id=reporter_id,
@@ -595,6 +635,23 @@ class SocialService:
                     f"{reporter.username} melaporkan {target_label} #{target_id}: {reason_clean[:80]}",
                     target_url="/dashboard",
                 )
+
+        if target_type == "post":
+            unique_reporters = self.social_repo.count_unique_open_reporters("post", target_id)
+            if unique_reporters >= self.policy.auto_hide_unique_reports:
+                target_post = self.social_repo.get_post(target_id)
+                if target_post is not None and not getattr(target_post, "is_hidden", False):
+                    target_post.is_hidden = True
+                    target_post.hidden_reason = (
+                        f"Disembunyikan otomatis karena dilaporkan oleh {unique_reporters} pengguna"
+                    )
+                    self.social_repo.commit()
+                    send_notification(
+                        self.notifier,
+                        target_post.author_id,
+                        "Postingan kamu disembunyikan sementara karena mendapat beberapa laporan dan sedang ditinjau Admin.",
+                        target_url=f"/social#post-{target_post.id}",
+                    )
         return self._report_to_dict(report, reporter_username=reporter.username)
 
     def list_reports(
@@ -617,6 +674,14 @@ class SocialService:
         note = (resolution_note or "").strip() or None
         report.resolution_note = note
         self.social_repo.commit()
+        if report.target_type == "post" and status == "dismissed":
+            remaining = self.social_repo.count_unique_open_reporters("post", report.target_id)
+            if remaining < self.policy.auto_hide_unique_reports:
+                post = self.social_repo.get_post(report.target_id)
+                if post is not None and getattr(post, "is_hidden", False):
+                    post.is_hidden = False
+                    post.hidden_reason = None
+                    self.social_repo.commit()
         refreshed = self.social_repo.get_report(report_id) or report
         details = {
             "old_value": {"status": old_status},
@@ -624,3 +689,12 @@ class SocialService:
             "admin_override": True,
         }
         return self._report_to_dict(refreshed), details
+
+    def set_post_visibility(
+        self, post_id: int, is_hidden: bool, reason: str | None = None
+    ) -> dict:
+        post = self._require_post(post_id)
+        post.is_hidden = is_hidden
+        post.hidden_reason = ((reason or "").strip() or None) if is_hidden else None
+        self.social_repo.commit()
+        return self._post_to_dict(post)

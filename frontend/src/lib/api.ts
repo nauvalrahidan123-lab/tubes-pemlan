@@ -108,6 +108,7 @@ export async function apiFetch<T>(
   }
 
   const res = await fetch(url, {
+    credentials: "include",
     ...rest,
     headers: mergedHeaders,
   });
@@ -121,7 +122,14 @@ export async function apiFetch<T>(
   const payload = isJson ? await res.json().catch(() => null) : await res.text().catch(() => null);
 
   if (!res.ok) {
-    if (res.status === 401 && authToken && typeof window !== "undefined") {
+    const hasExplicitToken = Boolean(authToken);
+    const isGuestBootstrap = path === "/api/auth/me" && !hasExplicitToken;
+    if (
+      res.status === 401 &&
+      token !== null &&
+      !isGuestBootstrap &&
+      typeof window !== "undefined"
+    ) {
       window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
     }
     throw new ApiError(res.status, extractErrorMessage(payload, res.status), payload);

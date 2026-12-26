@@ -50,6 +50,7 @@ def signup(client, username, role="player"):
                     json={"username": username, "email": email, "password": PASSWORD, "role": role})
     assert r.status_code == 201, r.text
     token = client.post("/api/auth/login", json={"email": email, "password": PASSWORD}).json()["access_token"]
+    client.cookies.clear()
     return {"id": r.json()["id"], "headers": {"Authorization": f"Bearer {token}"}}
 
 

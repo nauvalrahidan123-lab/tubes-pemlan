@@ -25,7 +25,32 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20), default="user")  # user/admin
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    email_verified_at = mapped_column(DateTime(timezone=True), nullable=True)
+    email_verification_code_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    email_verification_expires_at = mapped_column(DateTime(timezone=True), nullable=True)
+    late_cancel_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    tournament_register_blocked_until = mapped_column(DateTime(timezone=True), nullable=True)
     created_at = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+    __table_args__ = (
+        Index("idx_user_sessions_user_id", "user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    last_seen_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expires_at = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at = mapped_column(DateTime(timezone=True), nullable=True)
+
+    user = relationship("User")
 
 
 class Game(Base):
@@ -323,6 +348,25 @@ class ChatMessage(Base):
     sender = relationship("User")
 
 
+class ChatRoomMute(Base):
+    __tablename__ = "chat_room_mutes"
+    __table_args__ = (
+        UniqueConstraint("room_id", "user_id", name="uq_chat_room_mutes_room_user"),
+        Index("idx_chat_room_mutes_room_user", "room_id", "user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    room_id: Mapped[int] = mapped_column(ForeignKey("chat_rooms.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    muted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    muted_until = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    user = relationship("User", foreign_keys=[user_id])
+    moderator = relationship("User", foreign_keys=[muted_by])
+
+
 class Notification(Base):
     __tablename__ = "notifications"
     __table_args__ = (
@@ -385,6 +429,8 @@ class Post(Base):
     game_id: Mapped[int | None] = mapped_column(ForeignKey("games.id", ondelete="SET NULL"), nullable=True)
     content: Mapped[str] = mapped_column(String(1000))
     image_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_hidden: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    hidden_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     author = relationship("User")

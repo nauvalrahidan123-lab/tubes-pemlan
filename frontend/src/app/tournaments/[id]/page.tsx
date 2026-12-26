@@ -6,7 +6,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { ArrowLeft, Calendar, Copy, Download, Link2, Lock, Megaphone, Pencil, Save, Trash2, Upload, Users, X } from "lucide-react";
 import { apiFetch, ApiError, getPublicApiUrl, getStoredToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatShortDate, formatTournamentFormat } from "@/lib/format";
+import { formatDateOnly, formatTournamentFormat } from "@/lib/format";
 import { createBattleHubSocket } from "@/lib/ws";
 import type {
   EvaluationResult,
@@ -680,12 +680,14 @@ export default function TournamentDetailPage() {
   function handleExport(fmt: "csv" | "json") {
     const token = getStoredToken();
     const url = `${getPublicApiUrl()}/api/tournaments/${tournamentId}/leaderboard/export?format=${fmt}`;
-    if (!token) {
-      window.open(url, "_blank");
-      return;
-    }
-    fetch(url, { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => r.blob())
+    fetch(url, {
+      credentials: "include",
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    })
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.blob();
+      })
       .then((blob) => {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
@@ -837,11 +839,11 @@ export default function TournamentDetailPage() {
                   {detail.start_at ? (
                     <span className="inline-flex items-center gap-1">
                       <Calendar className="h-3 w-3 text-[#636A75]" />
-                      Mulai: {formatShortDate(detail.start_at)}
+                      Mulai: {formatDateOnly(detail.start_at)}
                     </span>
                   ) : null}
                   {detail.registration_close_at ? (
-                    <span>Tutup Daftar: {formatShortDate(detail.registration_close_at)}</span>
+                    <span>Tutup Daftar: {formatDateOnly(detail.registration_close_at)}</span>
                   ) : null}
                 </div>
               ) : null}
@@ -2090,6 +2092,14 @@ export default function TournamentDetailPage() {
                             ) : (
                               r.participant_name || "-"
                             )}
+                            {isOfficial && (r.no_show_warnings ?? 0) > 0 ? (
+                              <span
+                                title={r.warning_note || "Riwayat WO / pembatalan mendadak"}
+                                className="ml-2 inline-flex items-center rounded-full border border-[#FBBF24]/35 bg-[#FBBF24]/10 px-2 py-0.5 font-mono text-[10px] font-medium text-[#FDE68A]"
+                              >
+                                ⚠ {r.warning_note || `${r.no_show_warnings}× WO`}
+                              </span>
+                            ) : null}
                           </div>
                           {r.roster_snapshot && r.roster_snapshot.length > 0 ? (
                             (() => {
@@ -2253,11 +2263,11 @@ export default function TournamentDetailPage() {
               {detail.description || "Turnamen esports kompetitif BattleHub."}
             </p>
             <div className="border-t border-white/[0.06] pt-3 font-mono text-xs text-[#9A9FA8]">
-              <div>Mulai: {detail.start_at ? formatShortDate(detail.start_at) : "TBA"}</div>
+              <div>Mulai: {detail.start_at ? formatDateOnly(detail.start_at) : "TBA"}</div>
               <div className="mt-1">
                 Tutup Pendaftaran:{" "}
                 {detail.registration_close_at
-                  ? formatShortDate(detail.registration_close_at)
+                  ? formatDateOnly(detail.registration_close_at)
                   : "TBA"}
               </div>
             </div>

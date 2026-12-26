@@ -6,7 +6,6 @@ import {
   ApiError,
   clearStoredToken,
   getStoredToken,
-  setStoredToken,
   UNAUTHORIZED_EVENT,
 } from "./api";
 import type { TokenResponse, UserOut } from "./types";
@@ -17,7 +16,7 @@ interface AuthContextValue {
   loading: boolean;
   login: (email: string, password: string) => Promise<UserOut>;
   register: (username: string, email: string, password: string) => Promise<UserOut>;
-  logout: () => void;
+  logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
 
@@ -30,15 +29,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     const stored = getStoredToken();
-    if (!stored) {
-      setToken(null);
-      setUser(null);
-      setLoading(false);
-      return;
-    }
     try {
-      const me = await apiFetch<UserOut>("/api/auth/me", { token: stored });
-      setToken(stored);
+      const me = await apiFetch<UserOut>(
+        "/api/auth/me",
+        stored ? { token: stored } : undefined
+      );
+      if (stored) {
+        setToken(stored);
+      }
       setUser(me);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -74,7 +72,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ email: email.trim(), password }),
       token: null,
     });
-    setStoredToken(res.access_token);
+    // Jangan simpan JWT di localStorage agar aman dari XSS; gunakan HttpOnly cookie + memori React.
+    clearStoredToken();
     setToken(res.access_token);
     const me = await apiFetch<UserOut>("/api/auth/me", { token: res.access_token });
     setUser(me);
@@ -93,7 +92,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [login]
   );
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    try {
+      await apiFetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // Tetap bersihkan state klien walau request logout gagal/offline
+    }
     clearStoredToken();
     setToken(null);
     setUser(null);

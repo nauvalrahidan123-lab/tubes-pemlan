@@ -2,6 +2,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from business_logic.anti_abuse import AntiAbusePolicy
 from business_logic.exceptions import (
     BusinessRuleError,
     InvalidInputError,
@@ -31,11 +32,39 @@ def _delete_local_team_logo(logo_url: str | None) -> None:
 class TeamService:
     """Aturan bisnis tim/squad. Bergantung pada abstraksi notifier (DIP)."""
 
-    def __init__(self, team_repo, user_repo, tournament_repo, notifier: INotifier):
+    def __init__(
+        self,
+        team_repo,
+        user_repo,
+        tournament_repo,
+        notifier: INotifier,
+        policy: AntiAbusePolicy | None = None,
+    ):
         self.team_repo = team_repo
         self.user_repo = user_repo
         self.tournament_repo = tournament_repo
         self.notifier = notifier
+        self.policy = policy or AntiAbusePolicy()
+
+    def _check_user_team_membership_limits(self, user_id: int, game_id: int) -> None:
+        if not self.policy.strict_guards:
+            return
+        if self.team_repo.count_user_teams_in_game(user_id, game_id) >= self.policy.max_teams_per_game:
+            raise BusinessRuleError(
+                f"Kamu sudah tergabung di tim lain untuk game ini (maksimal {self.policy.max_teams_per_game} tim aktif per game)"
+            )
+        if self.team_repo.count_user_teams(user_id) >= self.policy.max_teams_total:
+            raise BusinessRuleError(
+                f"Kamu sudah mencapai batas maksimal {self.policy.max_teams_total} tim aktif"
+            )
+
+    def _require_game_ign(self, user_id: int, game_id: int) -> None:
+        if not self.policy.strict_guards:
+            return
+        if not self.team_repo.has_game_account(user_id, game_id):
+            raise BusinessRuleError(
+                "Lengkapi akun game (IGN) untuk game ini di halaman Profil sebelum bergabung ke tim"
+            )
 
     def _get_team(self, team_id: int) -> Team:
         team = self.team_repo.get_team(team_id)
@@ -108,6 +137,7 @@ class TeamService:
             raise NotFoundError(f"Game {game_id} tidak ditemukan")
         if self.team_repo.find_by_name_and_game(game_id, name) is not None:
             raise BusinessRuleError("Nama tim sudah digunakan pada game ini")
+        self._check_user_team_membership_limits(actor_id, game_id)
 
         team = self.team_repo.add(
             Team(
@@ -356,8 +386,19 @@ class TeamService:
             raise NotFoundError("Pengguna tidak ditemukan")
         if self.team_repo.get_member(team.id, actor_id) is not None:
             raise BusinessRuleError("Kamu sudah menjadi anggota tim ini")
+        self._require_game_ign(actor_id, team.game_id)
+        self._check_user_team_membership_limits(actor_id, team.game_id)
         now = datetime.now(timezone.utc)
         request = self.team_repo.get_join_request(team.id, actor_id)
+        if (
+            self.policy.strict_guards
+            and (request is None or request.status != "pending")
+            and self.team_repo.count_pending_join_requests_by_user(actor_id)
+            >= self.policy.max_pending_join_requests
+        ):
+            raise BusinessRuleError(
+                f"Maksimal {self.policy.max_pending_join_requests} permintaan gabung tim yang menunggu persetujuan secara bersamaan"
+            )
         if request is None:
             self.team_repo.add(
                 TeamJoinRequest(team_id=team.id, user_id=actor_id, status="pending", updated_at=now)
@@ -394,6 +435,7 @@ class TeamService:
         team = self._get_team(team_id)
         request = self._get_pending_request(team, actor_id, user_id)
         self._check_active_roster_limit(team)
+        self._check_user_team_membership_limits(user_id, team.game_id)
         self.team_repo.delete(request)
         invite = self.team_repo.get_invitation(team.id, user_id)
         if invite is not None:
@@ -509,6 +551,8 @@ class TeamService:
         team = self._get_team(team_id)
         invite = self._pending_invitation(team.id, actor_id)
         self._check_active_roster_limit(team)
+        self._require_game_ign(actor_id, team.game_id)
+        self._check_user_team_membership_limits(actor_id, team.game_id)
         self.team_repo.delete(invite)
         self._clear_join_request(team.id, actor_id)
         self.team_repo.add(TeamMember(team_id=team.id, user_id=actor_id, role="member"))
@@ -654,6 +698,8 @@ class TeamService:
             raise BusinessRuleError("Kamu sudah menjadi anggota tim ini")
 
         self._check_active_roster_limit(team)
+        self._require_game_ign(actor_id, team.game_id)
+        self._check_user_team_membership_limits(actor_id, team.game_id)
 
         self.team_repo.add(TeamMember(team_id=team.id, user_id=actor_id, role="member"))
         self._clear_join_request(team.id, actor_id)

@@ -1,6 +1,7 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hmac
 
+from business_logic.anti_abuse import AntiAbusePolicy
 from business_logic.exceptions import (
     BusinessRuleError, DuplicateRegistrationError, InvalidInputError,
     InvalidStatusTransitionError, NotFoundError, PermissionDeniedError,
@@ -30,11 +31,59 @@ class TournamentService:
     """Aturan bisnis turnamen. Bergantung pada abstraksi, bukan implementasi konkret (DIP)."""
 
     def __init__(self, repo, notifier: INotifier,
-                 format_resolver=get_format, scoring_resolver=get_scoring):
+                 format_resolver=get_format, scoring_resolver=get_scoring,
+                 policy: AntiAbusePolicy | None = None):
         self.repo = repo
         self.notifier = notifier
         self.format_resolver = format_resolver
         self.scoring_resolver = scoring_resolver
+        self.policy = policy or AntiAbusePolicy()
+
+    def _apply_no_show_penalty_if_needed(self, user_id: int, now: datetime) -> None:
+        user = self.repo.get_user(user_id)
+        if user is None:
+            return
+        wo_losses = self.repo.count_user_wo_losses(user_id)
+        strikes = wo_losses + (getattr(user, "late_cancel_count", 0) or 0)
+        if strikes >= self.policy.penalty_threshold:
+            until = now + timedelta(hours=self.policy.penalty_cooldown_hours)
+            current_until = getattr(user, "tournament_register_blocked_until", None)
+            if current_until is None or self._as_utc(current_until) < until:
+                user.tournament_register_blocked_until = until
+                self.repo.commit()
+                send_notification(
+                    self.notifier,
+                    user.id,
+                    f"Peringatan sportivitas: kamu terkena jeda pendaftaran turnamen selama {self.policy.penalty_cooldown_hours} jam akibat riwayat WO/pembatalan mendadak ({strikes}×).",
+                    target_url="/tournaments",
+                )
+
+    def auto_cancel_expired_empty_tournaments(self) -> int:
+        now = datetime.now(timezone.utc)
+        expired = self.repo.list_expired_open_tournaments(now)
+        cancelled_count = 0
+        to_notify: list[tuple[Tournament, list[Registration]]] = []
+        for t in expired:
+            if self.repo.count_approved_registrations(t.id) < 2:
+                regs = list(self.repo.list_registrations(t.id))
+                t.status = "cancelled"
+                cancelled_count += 1
+                to_notify.append((t, regs))
+        if cancelled_count > 0:
+            self.repo.commit()
+            for t, regs in to_notify:
+                send_notification(
+                    self.notifier,
+                    t.organizer_id,
+                    f"Turnamen '{t.name}' dibatalkan otomatis karena melewati jadwal mulai dengan peserta kurang dari 2.",
+                    target_url=f"/tournaments/{t.id}",
+                )
+                for reg in regs:
+                    self._notify_registration(
+                        reg,
+                        f"Turnamen '{t.name}' dibatalkan otomatis karena peserta tidak mencukupi saat jadwal mulai.",
+                    )
+        return cancelled_count
 
     @staticmethod
     def _as_utc(dt: datetime) -> datetime:
@@ -398,6 +447,25 @@ class TournamentService:
         organizer = self.repo.get_user(organizer_id)
         if organizer is None:
             raise NotFoundError("Pengguna tidak ditemukan")
+        if self.policy.strict_guards and organizer.role != "admin":
+            if (
+                self.repo.count_active_tournaments_by_organizer(organizer_id)
+                >= self.policy.max_active_tournaments_per_user
+            ):
+                raise BusinessRuleError(
+                    f"Maksimal {self.policy.max_active_tournaments_per_user} turnamen aktif (draft/open/ongoing) secara bersamaan"
+                )
+            if not is_private:
+                if not getattr(organizer, "email_verified", False):
+                    raise BusinessRuleError(
+                        "Verifikasi email kamu di halaman Profil terlebih dahulu sebelum membuat turnamen publik"
+                    )
+                prof = self.repo.get_user_profile(organizer_id)
+                has_profile_name = bool(prof is not None and (prof.display_name or "").strip())
+                if not has_profile_name and not self.repo.has_any_game_account(organizer_id):
+                    raise BusinessRuleError(
+                        "Lengkapi nama tampilan atau akun game (IGN) di halaman Profil sebelum membuat turnamen publik"
+                    )
         game = self.repo.get_game(game_id)
         if game is None:
             raise NotFoundError(f"Game {game_id} tidak ditemukan")
@@ -503,6 +571,15 @@ class TournamentService:
             raise NotFoundError("Pengguna tidak ditemukan")
         if actor.role == "admin":
             raise PermissionDeniedError("Admin dilarang mendaftar sebagai peserta turnamen")
+        blocked_until = getattr(actor, "tournament_register_blocked_until", None)
+        if blocked_until is not None and self._as_utc(blocked_until) > datetime.now(timezone.utc):
+            raise BusinessRuleError(
+                "Akun kamu sedang dalam masa jeda pendaftaran turnamen karena riwayat WO/pembatalan mendadak"
+            )
+        if self.policy.strict_guards and not self.repo.has_game_account(user_id, t.game_id):
+            raise BusinessRuleError(
+                "Lengkapi akun game (IGN) untuk game ini di halaman Profil sebelum mendaftar turnamen"
+            )
         if t.organizer_id == user_id:
             raise PermissionDeniedError("Organizer dilarang mendaftar di turnamen buatannya sendiri")
         if self.repo.get_staff(t.id, user_id) is not None:
@@ -684,7 +761,18 @@ class TournamentService:
             raise BusinessRuleError("Pendaftaran hanya dapat dibatalkan saat status open")
         reg = self._resolve_participant_registration(t, actor_id, team_id=team_id)
         was_approved = getattr(reg, "approval_status", "approved") == "approved"
+        now = datetime.now(timezone.utc)
+        is_late_cancel = False
+        if t.start_at is not None:
+            secs_left = (self._as_utc(t.start_at) - now).total_seconds()
+            if 0 < secs_left <= self.policy.late_cancel_window_hours * 3600:
+                is_late_cancel = True
         self.repo.delete(reg)
+
+        if is_late_cancel:
+            actor = self.repo.get_user(actor_id)
+            if actor is not None:
+                actor.late_cancel_count = (getattr(actor, "late_cancel_count", 0) or 0) + 1
 
         promoted: Registration | None = None
         if (
@@ -697,6 +785,8 @@ class TournamentService:
                 nxt.approval_status = "approved"
                 promoted = nxt
         self.repo.commit()
+        if is_late_cancel:
+            self._apply_no_show_penalty_if_needed(actor_id, now)
         if promoted is not None:
             self._notify_registration(
                 promoted,
@@ -1129,6 +1219,17 @@ class TournamentService:
         progression.after_verified(self.repo, t, match, is_team)
         self.repo.commit()
 
+        now = datetime.now(timezone.utc)
+        if is_team:
+            loser_team = match.team2_id if chosen_winner == match.team1_id else match.team1_id
+            if loser_team is not None:
+                for uid in self.repo.list_team_member_ids(loser_team):
+                    self._apply_no_show_penalty_if_needed(uid, now)
+        else:
+            loser_user = match.player2_id if chosen_winner == match.player1_id else match.player1_id
+            if loser_user is not None:
+                self._apply_no_show_penalty_if_needed(loser_user, now)
+
         participants = (match.team1_id, match.team2_id) if is_team else (match.player1_id, match.player2_id)
         for pid in participants:
             self._notify_team_or_user(
@@ -1275,6 +1376,7 @@ class TournamentService:
     
     # ---------- query ----------
     def get_tournament(self, tournament_id: int) -> Tournament:
+        self.auto_cancel_expired_empty_tournaments()
         return self._get_tournament(tournament_id)
 
     def list_tournaments(
@@ -1286,6 +1388,7 @@ class TournamentService:
         offset: int = 0,
         viewer=None,
     ):
+        self.auto_cancel_expired_empty_tournaments()
         return self.repo.list_tournaments(
             game_id=game_id, status=status, q=q, limit=limit, offset=offset,
             viewer_id=viewer.id if viewer else None,
@@ -1336,6 +1439,23 @@ class TournamentService:
                     roster_snapshot = self._build_roster_snapshot(
                         t.game_id, members, self.repo.list_team_guests(r.team_id)
                     )
+            no_show_warnings = 0
+            warning_note = None
+            if is_privileged:
+                if r.user_id is not None:
+                    u = user_map.get(r.user_id)
+                    wo = self.repo.count_user_wo_losses(r.user_id)
+                    lc = (getattr(u, "late_cancel_count", 0) or 0) if u is not None else 0
+                    no_show_warnings = wo + lc
+                elif r.team_id is not None:
+                    leader_id = team_map.get(r.team_id).leader_id if team_map.get(r.team_id) else None
+                    if leader_id is not None:
+                        u = self.repo.get_user(leader_id)
+                        wo = self.repo.count_user_wo_losses(leader_id)
+                        lc = (getattr(u, "late_cancel_count", 0) or 0) if u is not None else 0
+                        no_show_warnings = wo + lc
+                if no_show_warnings > 0:
+                    warning_note = f"{no_show_warnings}× riwayat WO / batal mepet"
             items.append(
                 {
                     "id": r.id,
@@ -1349,6 +1469,8 @@ class TournamentService:
                     "approval_status": getattr(r, "approval_status", "approved"),
                     "custom_answers": getattr(r, "custom_answers", None) if can_see_private else None,
                     "roster_snapshot": roster_snapshot,
+                    "no_show_warnings": no_show_warnings,
+                    "warning_note": warning_note,
                 }
             )
         return items
@@ -2064,7 +2186,7 @@ class TournamentService:
                 "start_at": t.start_at,
             }
             for t in self.repo.list_tournaments_by_organizer(user_id)
-            if sees_all or (t.status != "draft" and not t.is_private)
+            if sees_all or (t.status not in ("draft", "cancelled") and not t.is_private)
         ]
 
         return {

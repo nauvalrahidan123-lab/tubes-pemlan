@@ -1,7 +1,10 @@
+from datetime import datetime, timezone
+
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from business_logic.anti_abuse import AntiAbusePolicy, ChatSpamStrikeTracker
 from business_logic.audit_service import AuditService
 from business_logic.auth_service import AuthService
 from business_logic.dashboard_service import DashboardService
@@ -22,10 +25,16 @@ from data_access.team_repository import TeamRepository
 from realtime.publisher import IEventPublisher, RealtimeNotifier
 from data_access.audit_repository import AuditLogRepository
 from data_access.repository import TournamentRepository
+from data_access.session_repository import SessionRepository
 from data_access.stats_repository import StatsRepository
 from data_access.user_repository import UserRepository
 from models import User
-from security import decode_access_token
+from security import (
+    SESSION_COOKIE_NAME,
+    as_utc,
+    decode_access_token_payload,
+    hash_session_token,
+)
 
 from ai_evaluator.service import EvaluationService
 from retry_fallback.caller import ResilientCaller
@@ -49,6 +58,14 @@ def get_rate_limiter(request: Request) -> IRateLimiter:
     return request.app.state.rate_limiter
 
 
+def get_anti_abuse_policy(request: Request) -> AntiAbusePolicy:
+    return request.app.state.anti_abuse
+
+
+def get_chat_strikes(request: Request) -> ChatSpamStrikeTracker:
+    return request.app.state.chat_strikes
+
+
 def get_notifier(db: Session = Depends(get_db),
                  publisher: IEventPublisher = Depends(get_publisher)) -> INotifier:
     return CompositeNotifier([
@@ -70,8 +87,9 @@ def get_exporters() -> dict[str, IDataExporter]:
 
 
 def get_tournament_service(db: Session = Depends(get_db),
-                           notifier: INotifier = Depends(get_notifier)) -> TournamentService:
-    return TournamentService(TournamentRepository(db), notifier)
+                           notifier: INotifier = Depends(get_notifier),
+                           policy: AntiAbusePolicy = Depends(get_anti_abuse_policy)) -> TournamentService:
+    return TournamentService(TournamentRepository(db), notifier, policy=policy)
 
 
 def get_game_service(db: Session = Depends(get_db)) -> GameService:
@@ -79,7 +97,7 @@ def get_game_service(db: Session = Depends(get_db)) -> GameService:
 
 
 def get_auth_service(db: Session = Depends(get_db)) -> AuthService:
-    return AuthService(UserRepository(db))
+    return AuthService(UserRepository(db), SessionRepository(db))
 
 
 def get_dashboard_service(db: Session = Depends(get_db)) -> DashboardService:
@@ -90,19 +108,63 @@ def get_audit_service(request: Request, db: Session = Depends(get_db)) -> AuditS
     return AuditService(request.app.state.tracker, AuditLogRepository(db))
 
 
+def _authenticate_request(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None,
+    db: Session,
+) -> User:
+    now = datetime.now(timezone.utc)
+    sessions = SessionRepository(db)
+
+    # Prioritas 1: Bearer JWT header
+    if credentials is not None:
+        user_id, sid = decode_access_token_payload(credentials.credentials)
+        if sid is not None:
+            session = sessions.get_by_id(sid)
+            if (
+                session is None
+                or session.user_id != user_id
+                or session.revoked_at is not None
+                or as_utc(session.expires_at) <= now
+            ):
+                raise AuthenticationError("Sesi tidak valid atau sudah berakhir. Silakan login kembali")
+            sessions.touch(session, now)
+        user = UserRepository(db).get_by_id(user_id)
+        if user is None:
+            raise AuthenticationError("Pengguna tidak valid")
+        if not user.is_active:
+            raise PermissionDeniedError("Akun kamu sedang dinonaktifkan")
+        request.state.user_id = user.id            # dipakai audit log
+        request.state.session_id = sid
+        return user
+
+    # Prioritas 2: HttpOnly session cookie
+    raw_cookie = request.cookies.get(SESSION_COOKIE_NAME)
+    if raw_cookie:
+        session = sessions.get_by_token_hash(hash_session_token(raw_cookie))
+        if (
+            session is None
+            or session.revoked_at is not None
+            or as_utc(session.expires_at) <= now
+        ):
+            raise AuthenticationError("Sesi tidak valid atau sudah berakhir. Silakan login kembali")
+        user = UserRepository(db).get_by_id(session.user_id)
+        if user is None:
+            raise AuthenticationError("Pengguna tidak valid")
+        if not user.is_active:
+            raise PermissionDeniedError("Akun kamu sedang dinonaktifkan")
+        sessions.touch(session, now)
+        request.state.user_id = user.id
+        request.state.session_id = session.id
+        return user
+
+    raise AuthenticationError("Token atau sesi tidak ditemukan. Silakan login")
+
+
 def get_current_user(request: Request,
                      credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
                      db: Session = Depends(get_db)) -> User:
-    if credentials is None:
-        raise AuthenticationError("Token tidak ditemukan. Silakan login")
-    user_id = decode_access_token(credentials.credentials)
-    user = UserRepository(db).get_by_id(user_id)
-    if user is None:
-        raise AuthenticationError("Pengguna tidak valid")
-    if not user.is_active:
-        raise PermissionDeniedError("Akun kamu sedang dinonaktifkan")
-    request.state.user_id = user.id            # dipakai audit log
-    return user
+    return _authenticate_request(request, credentials, db)
 
 
 def require_roles(*roles: str):
@@ -119,31 +181,36 @@ def get_evaluation_service(request: Request, db: Session = Depends(get_db)) -> E
                              fallback=state.fallback_evaluator, caller=caller)
     
 def get_chat_service(db: Session = Depends(get_db),
-                     publisher: IEventPublisher = Depends(get_publisher)) -> ChatService:
-    return ChatService(TournamentRepository(db), ChatRepository(db), publisher=publisher)
+                     publisher: IEventPublisher = Depends(get_publisher),
+                     policy: AntiAbusePolicy = Depends(get_anti_abuse_policy),
+                     strikes: ChatSpamStrikeTracker = Depends(get_chat_strikes)) -> ChatService:
+    return ChatService(
+        TournamentRepository(db),
+        ChatRepository(db),
+        publisher=publisher,
+        policy=policy,
+        strikes=strikes,
+    )
 
 
 def get_optional_current_user(request: Request,
                               credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
                               db: Session = Depends(get_db)) -> User | None:
-    if credentials is None:
+    if credentials is None and not request.cookies.get(SESSION_COOKIE_NAME):
         return None
     try:
-        user_id = decode_access_token(credentials.credentials)
-    except AuthenticationError:
+        return _authenticate_request(request, credentials, db)
+    except (AuthenticationError, PermissionDeniedError):
         return None
-    user = UserRepository(db).get_by_id(user_id)
-    if user is None or not user.is_active:
-        return None
-    request.state.user_id = user.id
-    return user
 
 
 def get_team_service(db: Session = Depends(get_db),
-                     notifier: INotifier = Depends(get_notifier)) -> TeamService:
-    return TeamService(TeamRepository(db), UserRepository(db), TournamentRepository(db), notifier)
+                     notifier: INotifier = Depends(get_notifier),
+                     policy: AntiAbusePolicy = Depends(get_anti_abuse_policy)) -> TeamService:
+    return TeamService(TeamRepository(db), UserRepository(db), TournamentRepository(db), notifier, policy=policy)
 
 
 def get_social_service(db: Session = Depends(get_db),
-                       notifier: INotifier = Depends(get_notifier)) -> SocialService:
-    return SocialService(SocialRepository(db), UserRepository(db), TournamentRepository(db), notifier)
+                       notifier: INotifier = Depends(get_notifier),
+                       policy: AntiAbusePolicy = Depends(get_anti_abuse_policy)) -> SocialService:
+    return SocialService(SocialRepository(db), UserRepository(db), TournamentRepository(db), notifier, policy=policy)

@@ -43,6 +43,7 @@ class UserOut(ORMModel):
     email: str
     role: str
     is_active: bool = True
+    email_verified: bool = False
     avatar_url: str | None = None
 
 
@@ -70,6 +71,31 @@ class UserStatusUpdate(BaseModel):
 
 class MessageOut(BaseModel):
     message: str
+
+
+class UserSessionOut(ORMModel):
+    id: int
+    ip_address: str | None = None
+    user_agent: str | None = None
+    created_at: datetime
+    last_seen_at: datetime
+    expires_at: datetime
+    is_current: bool = False
+
+
+class LogoutAllOut(BaseModel):
+    message: str
+    revoked_count: int
+
+
+class EmailVerificationRequestOut(BaseModel):
+    message: str
+    already_verified: bool = False
+    dev_code: str | None = None
+
+
+class EmailVerifyIn(BaseModel):
+    code: str = Field(min_length=4, max_length=12)
 
 
 # ---------- games ----------
@@ -259,6 +285,8 @@ class RegistrationOut(ORMModel):
     participant_name: str | None = None
     approval_status: str = "approved"
     custom_answers: dict | None = None
+    no_show_warnings: int = 0
+    warning_note: str | None = None
     roster_snapshot: list[RosterSnapshotItem] | None = None
 
 
@@ -701,7 +729,24 @@ class ChatRoomOut(BaseModel):
     label: str
     avatar_url: str | None = None
     is_read_only: bool = False
+    can_moderate: bool = False
     created_at: datetime | None = None
+
+
+class ChatMuteCreate(BaseModel):
+    user_id: int = Field(gt=0)
+    duration_minutes: int = Field(default=10, ge=1, le=1440)
+    reason: str | None = Field(default=None, max_length=255)
+
+
+class ChatMuteOut(BaseModel):
+    id: int
+    room_id: int
+    user_id: int
+    username: str
+    muted_by: int | None = None
+    reason: str | None = None
+    muted_until: datetime
 
 
 class ChatMessageOut(BaseModel):
@@ -779,6 +824,7 @@ class UserProfileOut(BaseModel):
     user_id: int
     username: str
     role: str
+    email_verified: bool = False
     is_organizer: bool = False
     display_name: str | None = None
     bio: str | None = None
@@ -889,7 +935,14 @@ class PostOut(BaseModel):
     game_name: str | None = None
     content: str
     image_url: str | None = None
+    is_hidden: bool = False
+    hidden_reason: str | None = None
     likes_count: int = 0
+
+
+class PostVisibilityUpdate(BaseModel):
+    is_hidden: bool
+    reason: str | None = Field(default=None, max_length=255)
     comments_count: int = 0
     liked_by_me: bool = False
     created_at: datetime | None = None

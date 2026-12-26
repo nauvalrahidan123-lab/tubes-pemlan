@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowRight, Camera, Copy, Eye, EyeOff, Flag, ImagePlus, Pencil, Trash2, Trophy, X } from "lucide-react";
+import { ArrowRight, BadgeCheck, Camera, Copy, Eye, EyeOff, Flag, ImagePlus, MailCheck, Pencil, Trash2, Trophy, X } from "lucide-react";
 import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatShortDate, formatTournamentFormat, getGameTheme } from "@/lib/format";
-import type { GameOut, UserGameAccountOut, UserHistoryOut, UserProfileOut } from "@/lib/types";
+import { formatDateOnly, formatShortDate, formatTournamentFormat, getGameTheme } from "@/lib/format";
+import type { GameOut, UserGameAccountOut, UserHistoryOut, UserProfileOut, UserSessionOut } from "@/lib/types";
 import { GameBadge } from "@/components/GameBadge";
 import { ModalPortal } from "@/components/ModalPortal";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -191,6 +191,21 @@ export default function UserProfilePage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPasswords, setShowPasswords] = useState(false);
 
+  const [sessions, setSessions] = useState<UserSessionOut[]>([]);
+  const [loadingSessions, setLoadingSessions] = useState(false);
+  const [revokingSessionId, setRevokingSessionId] = useState<number | null>(null);
+  const [loggingOutOthers, setLoggingOutOthers] = useState(false);
+
+  const [showVerifyModal, setShowVerifyModal] = useState(false);
+  const [otpDigits, setOtpDigits] = useState<string[]>(["", "", "", "", "", ""]);
+  const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [verifyModalError, setVerifyModalError] = useState<string | null>(null);
+  const [verifyDevCode, setVerifyDevCode] = useState<string | null>(null);
+  const [verifyCodeSent, setVerifyCodeSent] = useState(false);
+  const [requestingVerify, setRequestingVerify] = useState(false);
+  const [submittingVerify, setSubmittingVerify] = useState(false);
+
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -223,6 +238,217 @@ export default function UserProfilePage() {
   useEffect(() => {
     if (!Number.isNaN(userId)) void loadProfile();
   }, [userId, loadProfile]);
+
+  const loadSessions = useCallback(async () => {
+    if (!isMe) return;
+    setLoadingSessions(true);
+    try {
+      const list = await apiFetch<UserSessionOut[]>("/api/auth/sessions");
+      setSessions(list);
+    } catch {
+      setSessions([]);
+    } finally {
+      setLoadingSessions(false);
+    }
+  }, [isMe]);
+
+  useEffect(() => {
+    if (showEditProfile && editTab === "security" && isMe) {
+      void loadSessions();
+    }
+  }, [showEditProfile, editTab, isMe, loadSessions]);
+
+  async function handleRevokeSession(sessionId: number) {
+    setError(null);
+    setMessage(null);
+    setRevokingSessionId(sessionId);
+    try {
+      await apiFetch(`/api/auth/sessions/${sessionId}`, { method: "DELETE" });
+      setMessage("Sesi perangkat berhasil diputuskan.");
+      await loadSessions();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal memutus sesi.");
+    } finally {
+      setRevokingSessionId(null);
+    }
+  }
+
+  async function handleLogoutOtherSessions() {
+    setError(null);
+    setMessage(null);
+    setLoggingOutOthers(true);
+    try {
+      const res = await apiFetch<{ message: string; revoked_count: number }>(
+        "/api/auth/logout-all",
+        { method: "POST" }
+      );
+      setMessage(
+        res.revoked_count > 0
+          ? `${res.revoked_count} sesi perangkat lain berhasil diputuskan.`
+          : "Tidak ada sesi perangkat lain."
+      );
+      await loadSessions();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal memutus sesi lain.");
+    } finally {
+      setLoggingOutOthers(false);
+    }
+  }
+
+  function formatSessionDevice(ua?: string | null): string {
+    if (!ua) return "Browser / Klien API";
+    const s = ua.toLowerCase();
+    let browser = "Browser";
+    if (s.includes("edg/")) browser = "Edge";
+    else if (s.includes("opr/") || s.includes("opera")) browser = "Opera";
+    else if (s.includes("chrome/") && !s.includes("chromium")) browser = "Chrome";
+    else if (s.includes("firefox/")) browser = "Firefox";
+    else if (s.includes("safari/") && !s.includes("chrome/")) browser = "Safari";
+    else if (s.includes("curl") || s.includes("python") || s.includes("httpx") || s.includes("testclient")) {
+      return "Klien API";
+    }
+
+    let os = "";
+    if (s.includes("windows")) os = "Windows";
+    else if (s.includes("iphone") || s.includes("ipad")) os = "iOS";
+    else if (s.includes("android")) os = "Android";
+    else if (s.includes("mac os") || s.includes("macintosh")) os = "macOS";
+    else if (s.includes("linux")) os = "Linux";
+
+    return os ? `${browser} · ${os}` : browser;
+  }
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
+
+  function openVerifyModal() {
+    setVerifyModalError(null);
+    setShowVerifyModal(true);
+    if (!verifyCodeSent && resendCooldown === 0) {
+      void handleRequestEmailVerification();
+    } else {
+      window.setTimeout(() => {
+        const firstEmpty = otpDigits.findIndex((d) => !d);
+        otpRefs.current[firstEmpty >= 0 ? firstEmpty : 0]?.focus();
+      }, 60);
+    }
+  }
+
+  function handleOtpChange(index: number, raw: string) {
+    const cleaned = raw.replace(/\D/g, "");
+    setVerifyModalError(null);
+    if (!cleaned) {
+      setOtpDigits((prev) => {
+        const next = [...prev];
+        next[index] = "";
+        return next;
+      });
+      return;
+    }
+    const chars = cleaned.slice(0, 6 - index).split("");
+    setOtpDigits((prev) => {
+      const next = [...prev];
+      chars.forEach((ch, offset) => {
+        next[index + offset] = ch;
+      });
+      return next;
+    });
+    const nextIdx = Math.min(5, index + chars.length);
+    window.requestAnimationFrame(() => otpRefs.current[nextIdx]?.focus());
+  }
+
+  function handleOtpKeyDown(index: number, e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Backspace" && !otpDigits[index] && index > 0) {
+      e.preventDefault();
+      otpRefs.current[index - 1]?.focus();
+    } else if (e.key === "ArrowLeft" && index > 0) {
+      e.preventDefault();
+      otpRefs.current[index - 1]?.focus();
+    } else if (e.key === "ArrowRight" && index < 5) {
+      e.preventDefault();
+      otpRefs.current[index + 1]?.focus();
+    }
+  }
+
+  function handleOtpPaste(e: ClipboardEvent<HTMLInputElement>) {
+    const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+    if (!pasted) return;
+    e.preventDefault();
+    setVerifyModalError(null);
+    const next = ["", "", "", "", "", ""];
+    pasted.split("").forEach((ch, idx) => {
+      next[idx] = ch;
+    });
+    setOtpDigits(next);
+    const focusIdx = Math.min(5, pasted.length - 1);
+    window.requestAnimationFrame(() => otpRefs.current[focusIdx]?.focus());
+  }
+
+  async function handleRequestEmailVerification() {
+    setError(null);
+    setVerifyModalError(null);
+    setMessage(null);
+    setRequestingVerify(true);
+    try {
+      const res = await apiFetch<{ message: string; already_verified: boolean; dev_code?: string | null }>(
+        "/api/auth/email/request-verification",
+        { method: "POST" }
+      );
+      if (res.already_verified) {
+        setShowVerifyModal(false);
+        setMessage("Email sudah terverifikasi.");
+        await Promise.all([loadProfile(), refreshUser()]);
+      } else {
+        setVerifyCodeSent(true);
+        setVerifyDevCode(res.dev_code ?? null);
+        setResendCooldown(60);
+        setOtpDigits(["", "", "", "", "", ""]);
+        setMessage(res.message);
+        window.setTimeout(() => otpRefs.current[0]?.focus(), 60);
+      }
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : "Gagal meminta kode verifikasi.";
+      setVerifyModalError(msg);
+      setError(msg);
+    } finally {
+      setRequestingVerify(false);
+    }
+  }
+
+  async function handleVerifyEmail(e: FormEvent) {
+    e.preventDefault();
+    const code = otpDigits.join("");
+    if (code.length !== 6) {
+      setVerifyModalError("Masukkan lengkap 6 digit kode OTP.");
+      return;
+    }
+    setError(null);
+    setVerifyModalError(null);
+    setMessage(null);
+    setSubmittingVerify(true);
+    try {
+      await apiFetch("/api/auth/email/verify", {
+        method: "POST",
+        body: JSON.stringify({ code }),
+      });
+      setOtpDigits(["", "", "", "", "", ""]);
+      setVerifyCodeSent(false);
+      setVerifyDevCode(null);
+      setResendCooldown(0);
+      setShowVerifyModal(false);
+      setMessage("Email berhasil diverifikasi!");
+      await Promise.all([loadProfile(), refreshUser()]);
+    } catch (err) {
+      setVerifyModalError(err instanceof ApiError ? err.message : "Kode verifikasi tidak valid.");
+    } finally {
+      setSubmittingVerify(false);
+    }
+  }
 
   async function handleUpdateProfile(e: FormEvent) {
     e.preventDefault();
@@ -352,6 +578,7 @@ export default function UserProfilePage() {
       setNewPassword("");
       setConfirmPassword("");
       setMessage("Password berhasil diperbarui.");
+      await loadSessions();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal mengubah password.");
     }
@@ -562,6 +789,11 @@ export default function UserProfilePage() {
                 <h1 className="text-2xl font-bold tracking-tight text-[#F4F6F8]">
                   {profile.display_name || profile.username}
                 </h1>
+                {profile.email_verified ? (
+                  <span title="Email terverifikasi" aria-label="Email terverifikasi" className="inline-flex shrink-0 items-center text-[#34D399]">
+                    <BadgeCheck className="h-5 w-5" />
+                  </span>
+                ) : null}
               </div>
 
               {/* 2. Logo game favorit + nama game favorit */}
@@ -698,6 +930,142 @@ export default function UserProfilePage() {
           </div>
         </div>
       </section>
+
+      {isMe && !profile.email_verified ? (
+        <section className="flex flex-col gap-2.5 rounded-xl border border-white/[0.1] bg-white/[0.03] px-4 py-2.5 backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-2.5 text-xs">
+            <MailCheck className="h-4 w-4 shrink-0 text-[#A5B4FC]" aria-hidden="true" />
+            <p className="min-w-0 truncate text-[#9A9FA8]">
+              <span className="font-semibold text-[#F4F6F8]">Verifikasi email</span>
+              {user?.email ? (
+                <>
+                  <span className="mx-1.5 text-[#636A75]">·</span>
+                  <span className="font-mono text-[11px] text-[#CBD2DC]">{user.email}</span>
+                </>
+              ) : null}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={requestingVerify && !showVerifyModal}
+            onClick={openVerifyModal}
+            className="btn-primary h-8 shrink-0 rounded-full px-4 text-xs font-semibold disabled:opacity-50"
+          >
+            {verifyCodeSent ? "Masukkan Kode" : "Verifikasi"}
+          </button>
+        </section>
+      ) : null}
+
+      {showVerifyModal && isMe && !profile.email_verified ? (
+        <ModalPortal onClose={() => setShowVerifyModal(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Verifikasi Email"
+            className="fixed inset-0 z-[95] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setShowVerifyModal(false);
+            }}
+          >
+            <div className="card-elevated relative w-full max-w-md space-y-5 overflow-hidden rounded-2xl p-6">
+              <button
+                type="button"
+                aria-label="Tutup verifikasi email"
+                onClick={() => setShowVerifyModal(false)}
+                className="absolute right-4 top-4 rounded-full p-1.5 text-[#9A9FA8] transition-colors hover:bg-white/[0.08] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              <div className="flex flex-col items-center space-y-2.5 text-center">
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/[0.12] bg-white/[0.05] text-[#F4F6F8]">
+                  <MailCheck className="h-5 w-5" />
+                </span>
+                <div className="space-y-1">
+                  <h2 className="text-lg font-semibold tracking-tight text-[#F4F6F8]">
+                    Masukkan Kode Verifikasi
+                  </h2>
+                  <p className="text-xs leading-relaxed text-[#9A9FA8]">
+                    {requestingVerify
+                      ? "Sedang mengirim kode 6 digit ke "
+                      : "Kami telah mengirim kode 6 digit ke "}
+                    <span className="font-mono font-medium text-[#F4F6F8]">
+                      {user?.email || "email kamu"}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              {verifyDevCode ? (
+                <div className="rounded-xl border border-[#FBBF24]/25 bg-[#FBBF24]/[0.06] px-3.5 py-2 text-center font-mono text-[11px] text-[#FDE68A]">
+                  Mode lokal (tanpa SMTP) · Kode: <strong>{verifyDevCode}</strong>
+                </div>
+              ) : null}
+
+              <form onSubmit={handleVerifyEmail} className="space-y-5">
+                <div className="flex items-center justify-center gap-2 sm:gap-2.5">
+                  {otpDigits.map((digit, idx) => (
+                    <input
+                      key={idx}
+                      ref={(el) => {
+                        otpRefs.current[idx] = el;
+                      }}
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete={idx === 0 ? "one-time-code" : "off"}
+                      maxLength={6}
+                      value={digit}
+                      onChange={(e) => handleOtpChange(idx, e.target.value)}
+                      onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                      onPaste={handleOtpPaste}
+                      aria-label={`Digit ${idx + 1} kode OTP`}
+                      className={`h-12 w-11 rounded-xl border bg-white/[0.04] text-center font-mono text-lg font-bold tabular-nums text-[#F4F6F8] transition-all focus:border-[#A5B4FC] focus:bg-white/[0.07] focus:outline-none focus:ring-2 focus:ring-[#A5B4FC]/25 sm:w-12 ${
+                        verifyModalError
+                          ? "border-[#FF4655]/60"
+                          : digit
+                            ? "border-white/[0.24]"
+                            : "border-white/[0.12]"
+                      }`}
+                    />
+                  ))}
+                </div>
+
+                {verifyModalError ? (
+                  <p role="alert" className="text-center text-xs text-[#FF858F]">
+                    {verifyModalError}
+                  </p>
+                ) : null}
+
+                <button
+                  type="submit"
+                  disabled={submittingVerify || otpDigits.join("").length !== 6}
+                  className="btn-primary h-10 w-full rounded-xl text-xs font-semibold disabled:opacity-50"
+                >
+                  {submittingVerify ? "Memverifikasi..." : "Verifikasi Email"}
+                </button>
+              </form>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-4 text-[11px] text-[#636A75]">
+                <span>Cek folder Inbox atau Spam jika belum masuk.</span>
+                {resendCooldown > 0 ? (
+                  <span className="font-mono tabular-nums text-[#9A9FA8]">
+                    Kirim ulang dalam {resendCooldown}d
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={requestingVerify}
+                    onClick={() => void handleRequestEmailVerification()}
+                    className="font-semibold text-[#A5B4FC] transition-colors hover:underline disabled:opacity-50"
+                  >
+                    {requestingVerify ? "Mengirim..." : "Kirim ulang kode"}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      ) : null}
 
       {showReportUser ? (
         <ModalPortal onClose={() => setShowReportUser(false)}>
@@ -1037,7 +1405,7 @@ export default function UserProfilePage() {
                             </div>
                             <div className="mt-0.5 text-[11px] text-[#636A75]">
                               {formatTournamentFormat(t.format)} · {t.participants} peserta
-                              {t.start_at ? ` · mulai ${formatShortDate(t.start_at)}` : ""}
+                              {t.start_at ? ` · mulai ${formatDateOnly(t.start_at)}` : ""}
                             </div>
                           </div>
                         </div>
@@ -1581,82 +1949,181 @@ export default function UserProfilePage() {
                 ) : null}
 
                 {editTab === "security" ? (
-                  <form onSubmit={handleChangePassword} className="space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs text-[#9A9FA8]">
-                        Gunakan minimal 8 karakter dengan kombinasi huruf besar, kecil, dan angka.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setShowPasswords((v) => !v)}
-                        className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-[#CBD2DC] transition-colors hover:text-[#F4F6F8]"
-                      >
-                        {showPasswords ? (
-                          <>
-                            <EyeOff className="h-3.5 w-3.5" />
-                            Sembunyikan
-                          </>
-                        ) : (
-                          <>
-                            <Eye className="h-3.5 w-3.5" />
-                            Tampilkan
-                          </>
-                        )}
-                      </button>
-                    </div>
-                    <label className="block space-y-1.5">
-                      <span className="text-xs font-medium text-[#CBD2DC]">Password Saat Ini</span>
-                      <input
-                        type={showPasswords ? "text" : "password"}
-                        required
-                        value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
-                        className="input-field h-9 rounded-lg text-xs"
-                      />
-                    </label>
-                    <div className="grid gap-3.5 sm:grid-cols-2">
-                      <label className="block space-y-1.5">
-                        <span className="text-xs font-medium text-[#CBD2DC]">Password Baru</span>
-                        <input
-                          type={showPasswords ? "text" : "password"}
-                          required
-                          minLength={8}
-                          value={newPassword}
-                          onChange={(e) => setNewPassword(e.target.value)}
-                          placeholder="Min 8 karakter"
-                          className="input-field h-9 rounded-lg text-xs"
-                        />
-                      </label>
-                      <label className="block space-y-1.5">
-                        <span className="text-xs font-medium text-[#CBD2DC]">
-                          Konfirmasi Password
+                  <div className="space-y-6">
+                    {/* Email Verification Status Row */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-white/[0.025] px-4 py-3">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9A9FA8]">
+                          Email
+                        </div>
+                        <div className="truncate font-mono text-xs text-[#F4F6F8]">
+                          {user?.email}
+                        </div>
+                      </div>
+                      {profile.email_verified ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#34D399]">
+                          <BadgeCheck className="h-4 w-4" />
+                          Terverifikasi
                         </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowEditProfile(false);
+                            openVerifyModal();
+                          }}
+                          className="btn-secondary h-8 shrink-0 rounded-lg px-3.5 text-xs font-medium"
+                        >
+                          Verifikasi
+                        </button>
+                      )}
+                    </div>
+
+                    <form onSubmit={handleChangePassword} className="space-y-4 border-t border-white/[0.08] pt-5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs text-[#9A9FA8]">
+                          Gunakan minimal 8 karakter dengan kombinasi huruf besar, kecil, dan angka.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setShowPasswords((v) => !v)}
+                          className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-[#CBD2DC] transition-colors hover:text-[#F4F6F8]"
+                        >
+                          {showPasswords ? (
+                            <>
+                              <EyeOff className="h-3.5 w-3.5" />
+                              Sembunyikan
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="h-3.5 w-3.5" />
+                              Tampilkan
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-medium text-[#CBD2DC]">Password Saat Ini</span>
                         <input
                           type={showPasswords ? "text" : "password"}
                           required
-                          minLength={8}
-                          value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          value={currentPassword}
+                          onChange={(e) => setCurrentPassword(e.target.value)}
                           className="input-field h-9 rounded-lg text-xs"
                         />
                       </label>
+                      <div className="grid gap-3.5 sm:grid-cols-2">
+                        <label className="block space-y-1.5">
+                          <span className="text-xs font-medium text-[#CBD2DC]">Password Baru</span>
+                          <input
+                            type={showPasswords ? "text" : "password"}
+                            required
+                            minLength={8}
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            placeholder="Min 8 karakter"
+                            className="input-field h-9 rounded-lg text-xs"
+                          />
+                        </label>
+                        <label className="block space-y-1.5">
+                          <span className="text-xs font-medium text-[#CBD2DC]">
+                            Konfirmasi Password
+                          </span>
+                          <input
+                            type={showPasswords ? "text" : "password"}
+                            required
+                            minLength={8}
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            className="input-field h-9 rounded-lg text-xs"
+                          />
+                        </label>
+                      </div>
+                      <div className="flex items-center justify-end gap-2 border-t border-white/[0.08] pt-4">
+                        <button
+                          type="button"
+                          onClick={() => setShowEditProfile(false)}
+                          className="btn-secondary h-9 rounded-lg px-4 text-xs"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="submit"
+                          className="btn-primary h-9 rounded-lg px-5 text-xs font-semibold"
+                        >
+                          Perbarui Password
+                        </button>
+                      </div>
+                    </form>
+
+                    {/* Active Sessions */}
+                    <div className="space-y-3 border-t border-white/[0.08] pt-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
+                            Sesi Aktif ({sessions.length})
+                          </h3>
+                          <p className="mt-0.5 text-[11px] text-[#636A75]">
+                            Daftar perangkat yang sedang login menggunakan akunmu.
+                          </p>
+                        </div>
+                        {sessions.length > 1 ? (
+                          <button
+                            type="button"
+                            disabled={loggingOutOthers}
+                            onClick={() => void handleLogoutOtherSessions()}
+                            className="btn-secondary h-8 rounded-lg px-3 text-[11px] text-[#FF858F] hover:border-[#FF4655]/40 disabled:opacity-50"
+                          >
+                            {loggingOutOthers ? "Memproses..." : "Keluar Perangkat Lain"}
+                          </button>
+                        ) : null}
+                      </div>
+
+                      {loadingSessions ? (
+                        <div className="space-y-2">
+                          <div className="h-12 animate-pulse rounded-lg bg-white/[0.04]" />
+                        </div>
+                      ) : sessions.length === 0 ? (
+                        <p className="text-xs text-[#636A75]">Tidak ada sesi aktif tercatat.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {sessions.map((s) => (
+                            <div
+                              key={s.id}
+                              className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-white/[0.07] bg-white/[0.025] px-3 py-2.5 text-xs"
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-medium text-[#F4F6F8]">
+                                    {formatSessionDevice(s.user_agent)}
+                                  </span>
+                                  {s.is_current ? (
+                                    <span className="rounded-full border border-[#34D399]/35 bg-[#34D399]/10 px-2 py-0.5 text-[10px] font-medium text-[#A7F3D0]">
+                                      Perangkat ini
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="truncate font-mono text-[11px] text-[#636A75]">
+                                  {s.ip_address || "IP tidak diketahui"} · Aktif{" "}
+                                  {formatShortDate(s.last_seen_at)}
+                                </div>
+                              </div>
+                              {!s.is_current ? (
+                                <button
+                                  type="button"
+                                  disabled={revokingSessionId === s.id}
+                                  onClick={() => void handleRevokeSession(s.id)}
+                                  className="shrink-0 rounded-md border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-[#FF858F] transition-colors hover:border-[#FF4655]/40 hover:bg-[#FF4655]/10 disabled:opacity-50"
+                                >
+                                  {revokingSessionId === s.id ? "..." : "Putuskan"}
+                                </button>
+                              ) : null}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                    <div className="flex items-center justify-end gap-2 border-t border-white/[0.08] pt-4">
-                      <button
-                        type="button"
-                        onClick={() => setShowEditProfile(false)}
-                        className="btn-secondary h-9 rounded-lg px-4 text-xs"
-                      >
-                        Batal
-                      </button>
-                      <button
-                        type="submit"
-                        className="btn-primary h-9 rounded-lg px-5 text-xs font-semibold"
-                      >
-                        Perbarui Password
-                      </button>
-                    </div>
-                  </form>
+                  </div>
                 ) : null}
               </div>
             </div>

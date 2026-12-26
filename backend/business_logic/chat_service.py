@@ -1,3 +1,6 @@
+from datetime import datetime, timedelta, timezone
+
+from business_logic.anti_abuse import AntiAbusePolicy, ChatSpamStrikeTracker, normalize_text
 from business_logic.exceptions import (
     BusinessRuleError,
     InvalidInputError,
@@ -8,6 +11,7 @@ from business_logic.exceptions import (
 from sqlalchemy import select
 from models import ChatMessage, ChatRoom, UserProfile
 from retry_fallback.event_log import utc_now_iso
+from security import as_utc
 
 MAX_LENGTH = 500
 RATE_LIMIT = 5              # pesan
@@ -17,10 +21,62 @@ RATE_WINDOW_SECONDS = 10    # per jendela waktu
 class ChatService:
     """Layanan chat multi-room: match, tournament, dan team."""
 
-    def __init__(self, repo, chat_repo, publisher=None):
+    def __init__(
+        self,
+        repo,
+        chat_repo,
+        publisher=None,
+        policy: AntiAbusePolicy | None = None,
+        strikes: ChatSpamStrikeTracker | None = None,
+    ):
         self.repo = repo              # TournamentRepository (lookup match/turnamen/tim)
         self.chat_repo = chat_repo
         self.publisher = publisher
+        self.policy = policy or AntiAbusePolicy()
+        self.strikes = strikes or ChatSpamStrikeTracker()
+
+    def _is_room_moderator(self, room: ChatRoom, user_id: int | None) -> bool:
+        if user_id is None:
+            return False
+        if self._is_admin(user_id):
+            return True
+        if room.room_type == "team":
+            team = self.repo.get_team(room.team_id)
+            return team is not None and team.leader_id == user_id
+        if room.room_type == "tournament":
+            t = self.repo.get_tournament(room.tournament_id)
+            return t is not None and (
+                t.organizer_id == user_id or self._is_staff(t.id, user_id)
+            )
+        if room.room_type == "match":
+            m = self.repo.get_match(room.match_id)
+            if m is None:
+                return False
+            t = self.repo.get_tournament(m.tournament_id)
+            return t is not None and (
+                t.organizer_id == user_id or self._is_staff(t.id, user_id)
+            )
+        return False
+
+    def _record_spam_strike_or_auto_mute(self, room: ChatRoom, user_id: int) -> bool:
+        count = self.strikes.record_strike(
+            room.id, user_id, self.policy.chat_strike_window_seconds
+        )
+        if count >= self.policy.chat_strike_threshold:
+            muted_until = datetime.now(timezone.utc) + timedelta(
+                seconds=self.policy.chat_auto_mute_seconds
+            )
+            self.chat_repo.upsert_mute(
+                room.id,
+                user_id,
+                muted_until=muted_until,
+                muted_by=None,
+                reason="Auto-mute spam chat",
+            )
+            self.chat_repo.commit()
+            self.strikes.clear(room.id, user_id)
+            return True
+        return False
 
     # ---------- participant & access helpers ----------
     def _is_admin(self, user_id: int) -> bool:
@@ -137,7 +193,7 @@ class ChatService:
         room = self.chat_repo.create_room(ChatRoom(room_type="team", team_id=team_id))
         return room, True
 
-    def _room_to_dict(self, room: ChatRoom) -> dict:
+    def _room_to_dict(self, room: ChatRoom, viewer_id: int | None = None) -> dict:
         label = ""
         avatar_url = None
         is_read_only = False
@@ -166,6 +222,7 @@ class ChatService:
             "label": label,
             "avatar_url": avatar_url,
             "is_read_only": is_read_only,
+            "can_moderate": self._is_room_moderator(room, viewer_id),
             "created_at": room.created_at,
         }
 
@@ -230,7 +287,7 @@ class ChatService:
         self._check_room_access(room, actor_id)
         if created:
             self.chat_repo.commit()
-        return self._room_to_dict(room)
+        return self._room_to_dict(room, viewer_id=actor_id)
 
     def list_rooms(self, user_id: int, room_type: str | None = None) -> list[dict]:
         created_any = False
@@ -267,7 +324,7 @@ class ChatService:
 
         if created_any:
             self.chat_repo.commit()
-        return [self._room_to_dict(r) for r in rooms]
+        return [self._room_to_dict(r, viewer_id=user_id) for r in rooms]
 
     def search_messages(self, user_id: int, query: str, limit: int = 20) -> list[dict]:
         q = (query or "").strip()
@@ -363,8 +420,40 @@ class ChatService:
             raise InvalidInputError("Pesan tidak boleh kosong")
         if len(content) > MAX_LENGTH:
             raise InvalidInputError(f"Pesan maksimal {MAX_LENGTH} karakter")
+
+        now = datetime.now(timezone.utc)
+        active_mute = self.chat_repo.get_active_mute(room.id, user_id, now)
+        if active_mute is not None:
+            until_label = as_utc(active_mute.muted_until).strftime("%H:%M UTC")
+            reason_suffix = f" ({active_mute.reason})" if active_mute.reason else ""
+            raise PermissionDeniedError(
+                f"Kamu sedang di-mute di room ini hingga {until_label}{reason_suffix}"
+            )
+
         if self.chat_repo.count_recent_by_sender(user_id, RATE_WINDOW_SECONDS) >= RATE_LIMIT:
+            if self._record_spam_strike_or_auto_mute(room, user_id):
+                mins = max(1, self.policy.chat_auto_mute_seconds // 60)
+                raise RateLimitError(
+                    f"Kamu di-mute otomatis selama {mins} menit karena spam chat berulang"
+                )
             raise RateLimitError("Terlalu banyak pesan. Tunggu beberapa detik lalu coba lagi")
+
+        # Anti-duplikat untuk pesan teks (non-gambar)
+        if not content.startswith("[[img:"):
+            norm = normalize_text(content)
+            recent_msgs = self.chat_repo.list_recent_by_sender_in_room(
+                room.id, user_id, self.policy.duplicate_window_seconds
+            )
+            if any(
+                not m.content.startswith("[[img:") and normalize_text(m.content) == norm
+                for m in recent_msgs
+            ):
+                if self._record_spam_strike_or_auto_mute(room, user_id):
+                    mins = max(1, self.policy.chat_auto_mute_seconds // 60)
+                    raise RateLimitError(
+                        f"Kamu di-mute otomatis selama {mins} menit karena spam pesan duplikat"
+                    )
+                raise BusinessRuleError("Jangan kirim pesan yang sama berulang kali")
 
         message = self.chat_repo.add(
             ChatMessage(room_id=room.id, sender_id=user_id, content=content)
@@ -380,6 +469,99 @@ class ChatService:
             }
             self.publisher.publish("chat_message", payload, rooms=[self._ws_room_name(room)])
         return data
+
+    # ---------- moderasi room chat ----------
+    def delete_room_message(self, room_id: int, message_id: int, actor_id: int) -> None:
+        room = self.chat_repo.get_room(room_id)
+        if room is None:
+            raise NotFoundError(f"Chat room {room_id} tidak ditemukan")
+        self._check_room_access(room, actor_id)
+        message = self.chat_repo.get_message(message_id)
+        if message is None or message.room_id != room.id:
+            raise NotFoundError(f"Pesan {message_id} tidak ditemukan")
+        if message.sender_id != actor_id and not self._is_room_moderator(room, actor_id):
+            raise PermissionDeniedError("Hanya pengirim atau moderator room yang boleh menghapus pesan")
+        self.chat_repo.delete(message)
+        self.chat_repo.commit()
+        if self.publisher is not None:
+            self.publisher.publish(
+                "chat_message_deleted",
+                {"room_id": room.id, "message_id": message_id},
+                rooms=[self._ws_room_name(room)],
+            )
+
+    def mute_user(
+        self,
+        room_id: int,
+        target_user_id: int,
+        actor_id: int,
+        duration_minutes: int = 10,
+        reason: str | None = None,
+    ) -> dict:
+        room = self.chat_repo.get_room(room_id)
+        if room is None:
+            raise NotFoundError(f"Chat room {room_id} tidak ditemukan")
+        self._check_room_access(room, actor_id)
+        if not self._is_room_moderator(room, actor_id):
+            raise PermissionDeniedError("Hanya kapten tim, panitia turnamen, atau admin yang boleh memute pengguna")
+        if target_user_id == actor_id:
+            raise InvalidInputError("Tidak dapat memute diri sendiri")
+        target = self.repo.get_user(target_user_id)
+        if target is None:
+            raise NotFoundError(f"Pengguna {target_user_id} tidak ditemukan")
+        if target.role == "admin":
+            raise PermissionDeniedError("Tidak dapat memute akun Admin")
+        muted_until = datetime.now(timezone.utc) + timedelta(minutes=duration_minutes)
+        mute = self.chat_repo.upsert_mute(
+            room.id,
+            target_user_id,
+            muted_until=muted_until,
+            muted_by=actor_id,
+            reason=(reason or "").strip() or None,
+        )
+        self.chat_repo.commit()
+        return {
+            "id": mute.id,
+            "room_id": mute.room_id,
+            "user_id": mute.user_id,
+            "username": target.username,
+            "muted_by": mute.muted_by,
+            "reason": mute.reason,
+            "muted_until": mute.muted_until,
+        }
+
+    def unmute_user(self, room_id: int, target_user_id: int, actor_id: int) -> None:
+        room = self.chat_repo.get_room(room_id)
+        if room is None:
+            raise NotFoundError(f"Chat room {room_id} tidak ditemukan")
+        self._check_room_access(room, actor_id)
+        if not self._is_room_moderator(room, actor_id):
+            raise PermissionDeniedError("Hanya kapten tim, panitia turnamen, atau admin yang boleh melepas mute")
+        self.chat_repo.remove_mute(room.id, target_user_id)
+        self.chat_repo.commit()
+        self.strikes.clear(room.id, target_user_id)
+
+    def list_active_mutes(self, room_id: int, actor_id: int) -> list[dict]:
+        room = self.chat_repo.get_room(room_id)
+        if room is None:
+            raise NotFoundError(f"Chat room {room_id} tidak ditemukan")
+        self._check_room_access(room, actor_id)
+        if not self._is_room_moderator(room, actor_id):
+            raise PermissionDeniedError("Hanya moderator room yang boleh melihat daftar mute")
+        rows = self.chat_repo.list_active_mutes(room.id, datetime.now(timezone.utc))
+        user_map = self.repo.get_users_by_ids({r.user_id for r in rows})
+        return [
+            {
+                "id": r.id,
+                "room_id": r.room_id,
+                "user_id": r.user_id,
+                "username": user_map[r.user_id].username if r.user_id in user_map else f"User #{r.user_id}",
+                "muted_by": r.muted_by,
+                "reason": r.reason,
+                "muted_until": r.muted_until,
+            }
+            for r in rows
+        ]
 
     # ---------- backwards-compatible match chat methods ----------
     def list_messages(self, match_id: int, user_id: int, limit: int = 50) -> list[dict]:

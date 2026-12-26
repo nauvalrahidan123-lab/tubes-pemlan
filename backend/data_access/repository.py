@@ -62,15 +62,32 @@ class TournamentRepository:
     ) -> list[Tournament]:
         stmt = select(Tournament)
         if not see_all:
-            visible = [and_(Tournament.status != "draft", Tournament.is_private.is_(False))]
+            visible = [
+                and_(Tournament.status.not_in(("draft", "cancelled")), Tournament.is_private.is_(False))
+            ]
             if viewer_id is not None:
                 my_teams = select(TeamMember.team_id).where(TeamMember.user_id == viewer_id)
                 visible += [
                     Tournament.organizer_id == viewer_id,
-                    Tournament.id.in_(select(TournamentStaff.tournament_id).where(
-                        TournamentStaff.user_id == viewer_id)),
-                    Tournament.id.in_(select(Registration.tournament_id).where(or_(
-                        Registration.user_id == viewer_id, Registration.team_id.in_(my_teams)))),
+                    and_(
+                        Tournament.status != "cancelled",
+                        Tournament.id.in_(
+                            select(TournamentStaff.tournament_id).where(
+                                TournamentStaff.user_id == viewer_id
+                            )
+                        ),
+                    ),
+                    and_(
+                        Tournament.status != "cancelled",
+                        Tournament.id.in_(
+                            select(Registration.tournament_id).where(
+                                or_(
+                                    Registration.user_id == viewer_id,
+                                    Registration.team_id.in_(my_teams),
+                                )
+                            )
+                        ),
+                    ),
                 ]
             stmt = stmt.where(or_(*visible))
         if game_id is not None:
@@ -457,3 +474,87 @@ class TournamentRepository:
                 else:
                     matched[t.id][1].add(team_id)
         return matched
+
+    # ---------- anti-abuse & competitive integrity helpers ----------
+    def count_active_tournaments_by_organizer(self, organizer_id: int) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(Tournament)
+            .where(
+                Tournament.organizer_id == organizer_id,
+                Tournament.status.in_(("draft", "open", "ongoing")),
+            )
+        )
+        return self.db.scalar(stmt) or 0
+
+    def has_game_account(self, user_id: int, game_id: int) -> bool:
+        from models import UserGameAccount
+
+        stmt = (
+            select(UserGameAccount.id)
+            .where(
+                UserGameAccount.user_id == user_id,
+                UserGameAccount.game_id == game_id,
+            )
+            .limit(1)
+        )
+        return self.db.scalars(stmt).first() is not None
+
+    def has_any_game_account(self, user_id: int) -> bool:
+        from models import UserGameAccount
+
+        stmt = (
+            select(UserGameAccount.id)
+            .where(UserGameAccount.user_id == user_id)
+            .limit(1)
+        )
+        return self.db.scalars(stmt).first() is not None
+
+    def get_user_profile(self, user_id: int):
+        from models import UserProfile
+
+        return self.db.get(UserProfile, user_id)
+
+    def count_user_wo_losses(self, user_id: int) -> int:
+        team_ids = self.list_user_team_ids(user_id)
+        conds = [
+            (
+                Match.player1_id.is_not(None)
+                & Match.player2_id.is_not(None)
+                & (
+                    ((Match.player1_id == user_id) & (Match.winner_id != user_id))
+                    | ((Match.player2_id == user_id) & (Match.winner_id != user_id))
+                )
+            )
+        ]
+        if team_ids:
+            conds.append(
+                Match.team1_id.is_not(None)
+                & Match.team2_id.is_not(None)
+                & (
+                    (Match.team1_id.in_(team_ids) & Match.winner_team_id.not_in(team_ids))
+                    | (Match.team2_id.in_(team_ids) & Match.winner_team_id.not_in(team_ids))
+                )
+            )
+        matches = list(
+            self.db.scalars(
+                select(Match).where(Match.status == "verified", or_(*conds))
+            ).all()
+        )
+        if not matches:
+            return 0
+        latest_map = self.latest_results_by_match_ids([m.id for m in matches])
+        return sum(
+            1
+            for m in matches
+            if latest_map.get(m.id) is not None
+            and bool((latest_map[m.id].details or {}).get("walkover"))
+        )
+
+    def list_expired_open_tournaments(self, now) -> list[Tournament]:
+        stmt = select(Tournament).where(
+            Tournament.status == "open",
+            Tournament.start_at.is_not(None),
+            Tournament.start_at <= now,
+        )
+        return list(self.db.scalars(stmt).all())

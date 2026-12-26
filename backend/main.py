@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from ai_evaluator.factory import build_primary_evaluator
 from ai_evaluator.fallback_evaluator import LocalRuleFallbackEvaluator
 from audit_log.memory_tracker import MemoryLogTracker
+from business_logic.anti_abuse import AntiAbusePolicy, ChatSpamStrikeTracker, default_strict_guards
 from business_logic.audit_service import AuditService
 from business_logic.dashboard_service import DashboardService
 from business_logic.rate_limiter import IRateLimiter, NullRateLimiter, SlidingWindowRateLimiter
@@ -43,7 +44,8 @@ def _record_audit(app: FastAPI, ip: str, path: str, status_code: int,
 def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=None,
                retry_policy=None, event_logger=None, publisher=None,
                internal_api_key: str | None = None,
-               rate_limiter: IRateLimiter | None = None) -> FastAPI:
+               rate_limiter: IRateLimiter | None = None,
+               strict_guards: bool | None = None) -> FastAPI:
     app = FastAPI(title="BattleHub API", version="1.0.0")
     app.state.session_factory = session_factory
     app.state.tracker = MemoryLogTracker()              # struktur data di memori (Materi 1)
@@ -65,6 +67,10 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
         if internal_api_key is None
         else internal_api_key.strip()
     )
+    app.state.anti_abuse = AntiAbusePolicy(
+        strict_guards=default_strict_guards() if strict_guards is None else strict_guards
+    )
+    app.state.chat_strikes = ChatSpamStrikeTracker()
 
     origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")]
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True,

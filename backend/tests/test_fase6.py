@@ -59,6 +59,7 @@ def signup(client, username, role="player"):
     token = client.post(
         "/api/auth/login", json={"email": email, "password": PASSWORD}
     ).json()["access_token"]
+    client.cookies.clear()
     return {
         "id": r.json()["id"],
         "username": username,
@@ -85,6 +86,7 @@ def create_admin(client, session_factory, username="superadmin"):
     token = client.post(
         "/api/auth/login", json={"email": email, "password": PASSWORD}
     ).json()["access_token"]
+    client.cookies.clear()
     return {"id": uid, "username": username, "headers": {"Authorization": f"Bearer {token}"}}
 
 

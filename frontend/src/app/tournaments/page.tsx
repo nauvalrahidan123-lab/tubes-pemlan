@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Lock, Plus, Search, Trophy, X } from "lucide-react";
+import { ArrowRight, ChevronDown, Gamepad2, Lock, Plus, Search, SlidersHorizontal, Trophy, X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatShortDate, formatTournamentFormat } from "@/lib/format";
+import { formatShortDate, formatTournamentFormat, getGameTheme } from "@/lib/format";
 import type { GameOut, TournamentOut, UserHistoryOut } from "@/lib/types";
 import { GameBadge } from "@/components/GameBadge";
 import { SpotlightCard } from "@/components/SpotlightCard";
@@ -20,14 +20,23 @@ const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: "cancelled", label: "Dibatalkan" },
 ];
 
-function sortByClosing(list: TournamentOut[]): TournamentOut[] {
-  const key = (t: TournamentOut) =>
-    t.status === "open" && t.registration_close_at
-      ? Date.parse(t.registration_close_at)
-      : t.status === "open"
-        ? Number.MAX_SAFE_INTEGER - 1
-        : Number.MAX_SAFE_INTEGER;
-  return [...list].sort((a, b) => key(a) - key(b) || b.id - a.id);
+type SortOption = "newest" | "schedule" | "slots" | "name";
+
+function sortTournaments(list: TournamentOut[], sortBy: SortOption): TournamentOut[] {
+  return [...list].sort((a, b) => {
+    if (sortBy === "schedule") {
+      const aTime = Date.parse(a.start_at || a.registration_close_at || "") || Number.MAX_SAFE_INTEGER;
+      const bTime = Date.parse(b.start_at || b.registration_close_at || "") || Number.MAX_SAFE_INTEGER;
+      return aTime - bTime || b.id - a.id;
+    }
+    if (sortBy === "slots") {
+      return b.max_participants - a.max_participants || b.id - a.id;
+    }
+    if (sortBy === "name") {
+      return a.name.localeCompare(b.name, "id");
+    }
+    return b.id - a.id;
+  });
 }
 
 export default function TournamentsPage() {
@@ -36,6 +45,7 @@ export default function TournamentsPage() {
   const [games, setGames] = useState<GameOut[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [gameFilter, setGameFilter] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [debouncedQuery, setDebouncedQuery] = useState<string>("");
   const [loading, setLoading] = useState(true);
@@ -104,10 +114,156 @@ export default function TournamentsPage() {
 
   const gameMap = new Map(games.map((g) => [g.id, g.name]));
 
+  function renderTournamentRow(t: TournamentOut, keyPrefix = "") {
+    const gameName = gameMap.get(t.game_id) || `Game #${t.game_id}`;
+    const gameTheme = getGameTheme(gameName);
+    const isMine = keyPrefix === "mine-";
+    return (
+      <SpotlightCard key={`${keyPrefix}${t.id}`} className="group">
+        <Link
+          href={`/tournaments/${t.id}`}
+          className={`relative flex flex-wrap items-center justify-between gap-4 overflow-hidden px-5 py-4 ${
+            isMine ? "mine-tournament-row border-l-2 border-l-[#FBBF24]" : ""
+          }`}
+        >
+          {/* Blended compact middle-right per-game artwork */}
+          {gameTheme.bannerSrc ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-[38%] right-[25%] hidden overflow-hidden sm:block"
+              style={{
+                maskImage:
+                  "linear-gradient(to right, transparent 0%, rgba(0,0,0,0.35) 16%, rgba(0,0,0,0.95) 36%, rgba(0,0,0,0.95) 64%, rgba(0,0,0,0.35) 84%, transparent 100%)",
+                WebkitMaskImage:
+                  "linear-gradient(to right, transparent 0%, rgba(0,0,0,0.35) 16%, rgba(0,0,0,0.95) 36%, rgba(0,0,0,0.95) 64%, rgba(0,0,0,0.35) 84%, transparent 100%)",
+              }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={gameTheme.bannerSrc}
+                alt=""
+                loading="lazy"
+                className="tournament-row-banner h-full w-full object-cover object-[center_28%]"
+              />
+            </div>
+          ) : null}
+
+          {/* Foreground Left */}
+          <div className="relative z-10 flex min-w-0 flex-1 items-center gap-4">
+            <GameBadge name={gameName} size="md" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 truncate text-sm font-semibold text-[#F4F6F8] group-hover:text-white">
+                <span className="truncate">{t.name}</span>
+                {t.is_private ? (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-[#FDE68A]">
+                    <Lock className="h-2.5 w-2.5" />
+                    Privat
+                  </span>
+                ) : null}
+              </div>
+              <div className="mt-0.5 truncate text-xs text-[#636A75]">
+                {gameName}
+                {!isMine && t.organizer_name ? ` · oleh ${t.organizer_name}` : ""}
+                {t.start_at ? ` · ${formatShortDate(t.start_at)}` : ""}
+                {t.description ? ` · ${t.description}` : ""}
+              </div>
+            </div>
+          </div>
+
+          {/* Foreground Right */}
+          <div className="relative z-10 flex shrink-0 items-center gap-3 sm:gap-5">
+            <span className="format-tag hidden rounded border border-white/[0.07] bg-white/[0.02] px-2 py-0.5 font-mono text-[11px] text-[#9A9FA8] sm:inline-block">
+              {formatTournamentFormat(t.format)}
+            </span>
+            <StatusBadge status={t.status} />
+            <span className="w-16 text-right font-mono text-xs tabular-nums text-[#636A75]">
+              {t.max_participants} slot
+            </span>
+            <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
+          </div>
+        </Link>
+      </SpotlightCard>
+    );
+  }
+
   return (
-    <div className="space-y-4">
-      {/* Filter & Search Bar */}
-      <div className="space-y-2.5">
+    <div className="space-y-5">
+      {/* Top Bar: Search --- Game Icon & Filter --- Sort */}
+      <div className="space-y-3">
+        <div className="flex flex-col gap-2.5 md:flex-row md:items-center">
+          <div className="relative flex-1">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9A9FA8]"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari turnamen..."
+              aria-label="Cari turnamen"
+              className="input-field h-10 rounded-xl pl-10 pr-9 text-xs"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                aria-label="Hapus pencarian"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+          </div>
+
+          <div className="relative shrink-0">
+            <Gamepad2
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#CBD2DC]"
+              aria-hidden="true"
+            />
+            <select
+              aria-label="Filter game"
+              value={gameFilter}
+              onChange={(e) => setGameFilter(e.target.value)}
+              className="input-field h-10 w-full cursor-pointer appearance-none rounded-xl pl-9 pr-9 text-xs font-medium md:w-48"
+            >
+              <option value="all">Semua Game</option>
+              {games.map((g) => (
+                <option key={g.id} value={String(g.id)}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
+              aria-hidden="true"
+            />
+          </div>
+
+          <div className="relative shrink-0">
+            <SlidersHorizontal
+              className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#CBD2DC]"
+              aria-hidden="true"
+            />
+            <select
+              aria-label="Urutkan turnamen"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              className="input-field h-10 w-full cursor-pointer appearance-none rounded-xl pl-9 pr-9 text-xs font-medium md:w-52"
+            >
+              <option value="newest">Urutkan: Terbaru</option>
+              <option value="schedule">Urutkan: Jadwal Terdekat</option>
+              <option value="slots">Urutkan: Slot Terbanyak</option>
+              <option value="name">Urutkan: Nama (A-Z)</option>
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
+              aria-hidden="true"
+            />
+          </div>
+        </div>
+
+        {/* Status Filter Pills + Buat Turnamen CTA */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {STATUS_FILTERS.map((f) => {
@@ -137,41 +293,6 @@ export default function TournamentsPage() {
             </Link>
           ) : null}
         </div>
-
-        <div className="grid gap-2.5 sm:grid-cols-3">
-          <div className="relative sm:col-span-2">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama atau deskripsi turnamen..."
-              className="input-field pl-9 pr-8 text-xs"
-            />
-            {searchQuery ? (
-              <button
-                type="button"
-                aria-label="Hapus pencarian"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-          </div>
-          <select
-            value={gameFilter}
-            onChange={(e) => setGameFilter(e.target.value)}
-            className="input-field text-xs"
-          >
-            <option value="all">Semua Game</option>
-            {games.map((g) => (
-              <option key={g.id} value={String(g.id)}>
-                {g.name}
-              </option>
-            ))}
-          </select>
-        </div>
       </div>
 
       {error ? (
@@ -183,11 +304,10 @@ export default function TournamentsPage() {
         </div>
       ) : null}
 
-
       {loading ? (
-        <div className="space-y-3">
-          {[1, 2, 3].map((n) => (
-            <div key={n} className="surface-panel h-20 animate-pulse" />
+        <div className="space-y-2.5">
+          {[1, 2, 3, 4].map((n) => (
+            <div key={n} className="surface-panel h-20 animate-pulse rounded-xl" />
           ))}
         </div>
       ) : tournaments.length === 0 ? (
@@ -222,53 +342,14 @@ export default function TournamentsPage() {
             {myTournaments.length > 0 ? (
               <section className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <h2 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#FDE68A]">
+                  <h2 className="mine-section-heading font-mono text-[11px] font-semibold uppercase tracking-wider text-[#FDE68A]">
                     Turnamen Saya ({myTournaments.length})
                   </h2>
                 </div>
                 <div className="space-y-2.5">
-                  {sortByClosing(myTournaments).map((t) => {
-                    const gameName = gameMap.get(t.game_id) || `Game #${t.game_id}`;
-                    return (
-                      <SpotlightCard key={`mine-${t.id}`}>
-                        <Link
-                          href={`/tournaments/${t.id}`}
-                          className="group flex flex-wrap items-center justify-between gap-4 border-l-2 border-l-[#FBBF24] px-5 py-4"
-                        >
-                          <div className="flex min-w-0 items-center gap-4">
-                            <GameBadge name={gameName} size="md" />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 truncate text-sm font-semibold text-[#F4F6F8] group-hover:text-white">
-                                <span className="truncate">{t.name}</span>
-                                {t.is_private ? (
-                                  <span className="inline-flex shrink-0 items-center gap-1 rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-[#FDE68A]">
-                                    <Lock className="h-2.5 w-2.5" />
-                                    Privat
-                                  </span>
-                                ) : null}
-                              </div>
-                              <div className="mt-0.5 truncate text-xs text-[#636A75]">
-                                {gameName}
-                                {t.start_at ? ` · ${formatShortDate(t.start_at)}` : ""}
-                                {t.description ? ` · ${t.description}` : ""}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-3 sm:gap-5">
-                            <span className="hidden rounded border border-white/[0.07] bg-white/[0.02] px-2 py-0.5 font-mono text-[11px] text-[#9A9FA8] sm:inline-block">
-                              {formatTournamentFormat(t.format)}
-                            </span>
-                            <StatusBadge status={t.status} />
-                            <span className="w-16 text-right font-mono text-xs tabular-nums text-[#636A75]">
-                              {t.max_participants} slot
-                            </span>
-                            <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
-                          </div>
-                        </Link>
-                      </SpotlightCard>
-                    );
-                  })}
+                  {sortTournaments(myTournaments, sortBy).map((t) =>
+                    renderTournamentRow(t, "mine-")
+                  )}
                 </div>
               </section>
             ) : null}
@@ -281,49 +362,9 @@ export default function TournamentsPage() {
                   </h2>
                 ) : null}
                 <div className="space-y-2.5">
-                  {sortByClosing(otherTournaments).map((t) => {
-                    const gameName = gameMap.get(t.game_id) || `Game #${t.game_id}`;
-                    return (
-                      <SpotlightCard key={t.id}>
-                        <Link
-                          href={`/tournaments/${t.id}`}
-                          className="group flex flex-wrap items-center justify-between gap-4 px-5 py-4"
-                        >
-                          <div className="flex min-w-0 items-center gap-4">
-                            <GameBadge name={gameName} size="md" />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 truncate text-sm font-semibold text-[#F4F6F8] group-hover:text-white">
-                                <span className="truncate">{t.name}</span>
-                                {t.is_private ? (
-                                  <span className="inline-flex shrink-0 items-center gap-1 rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-[#FDE68A]">
-                                    <Lock className="h-2.5 w-2.5" />
-                                    Privat
-                                  </span>
-                                ) : null}
-                              </div>
-                              <div className="mt-0.5 truncate text-xs text-[#636A75]">
-                                {gameName}
-                                {t.organizer_name ? ` · oleh ${t.organizer_name}` : ""}
-                                {t.start_at ? ` · ${formatShortDate(t.start_at)}` : ""}
-                                {t.description ? ` · ${t.description}` : ""}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-3 sm:gap-5">
-                            <span className="hidden rounded border border-white/[0.07] bg-white/[0.02] px-2 py-0.5 font-mono text-[11px] text-[#9A9FA8] sm:inline-block">
-                              {formatTournamentFormat(t.format)}
-                            </span>
-                            <StatusBadge status={t.status} />
-                            <span className="w-16 text-right font-mono text-xs tabular-nums text-[#636A75]">
-                              {t.max_participants} slot
-                            </span>
-                            <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
-                          </div>
-                        </Link>
-                      </SpotlightCard>
-                    );
-                  })}
+                  {sortTournaments(otherTournaments, sortBy).map((t) =>
+                    renderTournamentRow(t)
+                  )}
                 </div>
               </section>
             ) : null}

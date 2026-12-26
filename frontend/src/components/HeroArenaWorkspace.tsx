@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, MessageCircle, Search, Trophy, X } from "lucide-react";
-import { formatShortDate, formatTournamentFormat } from "@/lib/format";
+import { ArrowRight, ChevronDown, Gamepad2, MessageCircle, Search, Trophy, X } from "lucide-react";
+import { formatShortDate, formatTournamentFormat, getGameTheme } from "@/lib/format";
 import type { GameOut, LeaderboardRow, PostOut, TournamentOut } from "@/lib/types";
 import { GameBadge } from "./GameBadge";
 import { StatusBadge } from "./StatusBadge";
@@ -129,19 +129,29 @@ export function HeroArenaWorkspace({
               </button>
             ) : null}
           </div>
-          <select
-            aria-label="Filter game"
-            value={gameFilter}
-            onChange={(e) => setGameFilter(e.target.value)}
-            className="input-field text-xs"
-          >
-            <option value="all">Semua Game</option>
-            {games.map((g) => (
-              <option key={g.id} value={String(g.id)}>
-                {g.name}
-              </option>
-            ))}
-          </select>
+          <div className="relative">
+            <Gamepad2
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#CBD2DC]"
+              aria-hidden="true"
+            />
+            <select
+              aria-label="Filter game"
+              value={gameFilter}
+              onChange={(e) => setGameFilter(e.target.value)}
+              className="input-field cursor-pointer appearance-none pl-9 pr-8 text-xs font-medium"
+            >
+              <option value="all">Semua Game</option>
+              {games.map((g) => (
+                <option key={g.id} value={String(g.id)}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
+              aria-hidden="true"
+            />
+          </div>
         </div>
 
         {/* Tournament List */}
@@ -153,13 +163,35 @@ export function HeroArenaWorkspace({
           <div className="divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.02]">
             {filtered.slice(0, 7).map((t) => {
               const gameName = gameMap.get(t.game_id) || `Game #${t.game_id}`;
+              const gameTheme = getGameTheme(gameName);
               return (
                 <Link
                   key={t.id}
                   href={`/tournaments/${t.id}`}
-                  className="group flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-white/[0.035] sm:px-5"
+                  className="group relative flex flex-wrap items-center justify-between gap-4 overflow-hidden px-4 py-3.5 transition-colors hover:bg-white/[0.035] sm:px-5"
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                  {gameTheme.bannerSrc ? (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-[36%] right-[19%] hidden overflow-hidden sm:block"
+                      style={{
+                        maskImage:
+                          "linear-gradient(to right, transparent 0%, rgba(0,0,0,0.35) 16%, rgba(0,0,0,0.95) 36%, rgba(0,0,0,0.95) 64%, rgba(0,0,0,0.35) 84%, transparent 100%)",
+                        WebkitMaskImage:
+                          "linear-gradient(to right, transparent 0%, rgba(0,0,0,0.35) 16%, rgba(0,0,0,0.95) 36%, rgba(0,0,0,0.95) 64%, rgba(0,0,0,0.35) 84%, transparent 100%)",
+                      }}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={gameTheme.bannerSrc}
+                        alt=""
+                        loading="lazy"
+                        className="tournament-row-banner h-full w-full object-cover object-[center_28%]"
+                      />
+                    </div>
+                  ) : null}
+
+                  <div className="relative z-10 flex min-w-0 flex-1 items-center gap-3.5">
                     <GameBadge name={gameName} size="md" />
                     <div className="min-w-0">
                       <div className="truncate text-sm font-semibold text-[#F4F6F8] group-hover:text-white">
@@ -179,7 +211,7 @@ export function HeroArenaWorkspace({
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-3.5">
+                  <div className="relative z-10 flex shrink-0 items-center gap-3.5">
                     <StatusBadge status={t.status} />
                     <span className="w-14 text-right font-mono text-xs tabular-nums text-[#9A9FA8]">
                       {t.max_participants} slot

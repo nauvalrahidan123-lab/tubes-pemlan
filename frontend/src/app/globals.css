@@ -14,6 +14,13 @@
     radial-gradient(600px circle at 88% 30%, rgba(168, 85, 247, 0.08), transparent 65%),
     radial-gradient(760px circle at 50% 95%, rgba(6, 182, 212, 0.065), transparent 65%);
   --spotlight-color: rgba(255, 255, 255, 0.11);
+  --shard-a-start: rgba(124, 58, 237, 0.36);
+  --shard-a-end: rgba(79, 70, 229, 0.02);
+  --shard-b-start: rgba(99, 102, 241, 0.26);
+  --shard-b-end: rgba(49, 46, 129, 0.01);
+  --shard-c-start: rgba(139, 92, 246, 0.20);
+  --shard-c-end: rgba(67, 56, 202, 0.01);
+  --shard-edge: rgba(196, 181, 253, 0.26);
 }
 
 body {
@@ -77,6 +84,17 @@ select option {
 
 .hero-banner-backdrop {
   opacity: 0.30;
+}
+
+.tournament-row-banner {
+  opacity: 0.48;
+  filter: contrast(1.04) saturate(1.08);
+  transition: opacity 250ms ease, transform 400ms ease;
+}
+
+.group:hover .tournament-row-banner {
+  opacity: 0.65;
+  transform: scale(1.03);
 }
 
 .spotlight-card {
@@ -182,94 +200,116 @@ select option {
 
 html.light {
   color-scheme: light;
-  --bracket-line: rgba(15, 23, 42, 0.22);
+  --bracket-line: rgba(49, 46, 129, 0.22);
   --bracket-line-done: rgba(5, 150, 105, 0.65);
-  --backdrop-grid: rgba(15, 23, 42, 0.055);
+  --backdrop-grid: rgba(49, 46, 129, 0.055);
   --backdrop-glow:
-    radial-gradient(620px circle at 12% 32%, rgba(255, 70, 85, 0.06), transparent 65%),
-    radial-gradient(600px circle at 88% 30%, rgba(168, 85, 247, 0.06), transparent 65%),
-    radial-gradient(760px circle at 50% 95%, rgba(6, 182, 212, 0.055), transparent 65%);
-  --spotlight-color: rgba(15, 23, 42, 0.06);
+    radial-gradient(620px circle at 12% 32%, rgba(79, 70, 229, 0.04), transparent 65%),
+    radial-gradient(600px circle at 88% 30%, rgba(99, 102, 241, 0.055), transparent 65%),
+    radial-gradient(760px circle at 50% 95%, rgba(124, 58, 237, 0.03), transparent 65%);
+  --spotlight-color: rgba(79, 70, 229, 0.075);
+  --shard-a-start: rgba(91, 61, 214, 0.50);
+  --shard-a-end: rgba(124, 92, 240, 0.05);
+  --shard-b-start: rgba(114, 92, 235, 0.36);
+  --shard-b-end: rgba(139, 120, 245, 0.03);
+  --shard-c-start: rgba(139, 114, 242, 0.26);
+  --shard-c-end: rgba(167, 139, 250, 0.02);
+  --shard-edge: rgba(255, 255, 255, 0.48);
 }
 
 html.light body {
-  background-color: #F6F7FA;
+  background-color: #F3F4FA;
   background-image:
-    radial-gradient(ellipse 85% 45% at 50% -15%, rgba(15, 23, 42, 0.04), transparent 70%);
-  color: #0F172A;
+    radial-gradient(ellipse 85% 45% at 50% -15%, rgba(99, 102, 241, 0.06), transparent 70%);
+  color: #161529;
+}
+
+html.light :focus-visible {
+  outline: 2px solid rgba(79, 70, 229, 0.55);
 }
 
 html.light select option {
   background-color: #FFFFFF;
-  color: #0F172A;
+  color: #161529;
 }
 
 html.light .bg-grid-fade {
   background-image:
-    linear-gradient(to right, rgba(15, 23, 42, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(15, 23, 42, 0.055) 1px, transparent 1px);
+    linear-gradient(to right, rgba(49, 46, 129, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(49, 46, 129, 0.055) 1px, transparent 1px);
 }
 
 html.light .glass-bezel {
-  border-color: rgba(15, 23, 42, 0.10);
+  border-color: rgba(49, 46, 129, 0.12);
   background: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.94) 0%,
-    rgba(248, 250, 252, 0.88) 100%
+    rgba(245, 246, 253, 0.90) 100%
   );
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.95),
-    0 24px 60px -22px rgba(15, 23, 42, 0.14),
-    0 1px 2px rgba(15, 23, 42, 0.04);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+    0 24px 60px -22px rgba(49, 46, 129, 0.14),
+    0 1px 2px rgba(30, 27, 75, 0.04);
 }
 
 html.light .glass-surface,
 html.light .surface-panel,
 html.light .card,
 html.light .spotlight-card {
-  border-color: rgba(15, 23, 42, 0.10);
+  border-color: rgba(49, 46, 129, 0.11);
   background: linear-gradient(
     145deg,
-    #FFFFFF 0%,
-    rgba(248, 250, 252, 0.96) 100%
+    rgba(255, 255, 255, 0.97) 0%,
+    rgba(246, 247, 253, 0.95) 100%
   );
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.9),
-    0 12px 30px -14px rgba(15, 23, 42, 0.10),
-    0 1px 2px rgba(15, 23, 42, 0.04);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+    0 12px 30px -14px rgba(49, 46, 129, 0.12),
+    0 1px 2px rgba(30, 27, 75, 0.04);
+}
+
+html.light .spotlight-card:hover {
+  border-color: rgba(79, 70, 229, 0.26);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.98),
+    0 16px 34px -14px rgba(49, 46, 129, 0.18),
+    0 1px 3px rgba(30, 27, 75, 0.06);
 }
 
 html.light .card-elevated {
-  border-color: rgba(15, 23, 42, 0.12);
+  border-color: rgba(49, 46, 129, 0.13);
   background: #FFFFFF;
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 1),
-    0 20px 44px -16px rgba(15, 23, 42, 0.14),
-    0 1px 3px rgba(15, 23, 42, 0.05);
+    0 20px 44px -16px rgba(49, 46, 129, 0.15),
+    0 1px 3px rgba(30, 27, 75, 0.05);
 }
 
 html.light .navbar-pill {
-  background-color: rgba(255, 255, 255, 0.84) !important;
-  border-color: rgba(15, 23, 42, 0.11) !important;
+  background-color: rgba(255, 255, 255, 0.86) !important;
+  border-color: rgba(49, 46, 129, 0.13) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 14px 36px -14px rgba(15, 23, 42, 0.14);
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 14px 36px -14px rgba(49, 46, 129, 0.16);
 }
 
 html.light .navbar-login-btn {
-  background-color: #0F172A !important;
+  border-color: #1E1B4B !important;
+  background-color: #1E1B4B !important;
   color: #FFFFFF !important;
-  box-shadow: 0 6px 18px -6px rgba(15, 23, 42, 0.35);
+  box-shadow: 0 6px 18px -6px rgba(30, 27, 75, 0.36);
 }
 
 html.light .navbar-login-btn:hover {
-  background-color: #1E293B !important;
+  border-color: #2E2A6E !important;
+  background-color: #2E2A6E !important;
+  box-shadow: 0 8px 22px -6px rgba(49, 46, 129, 0.44);
 }
 
 html.light .game-badge-shell {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.7),
-    0 4px 12px -4px rgba(15, 23, 42, 0.12);
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 4px 12px -4px rgba(49, 46, 129, 0.14);
 }
 
 html.light .game-logo-invert {
@@ -280,27 +320,38 @@ html.light .hero-banner-backdrop {
   opacity: 0.14;
 }
 
+html.light .tournament-row-banner {
+  opacity: 0.68;
+  filter: brightness(1.06) contrast(1.02) saturate(1.12);
+}
+
+html.light .group:hover .tournament-row-banner {
+  opacity: 0.82;
+}
+
 html.light .btn-primary {
-  border-color: #0F172A;
-  background-color: #0F172A;
+  border-color: #1E1B4B;
+  background-color: #1E1B4B;
   color: #FFFFFF;
+  box-shadow: 0 6px 18px -6px rgba(30, 27, 75, 0.36);
 }
 
 html.light .btn-primary:hover:not(:disabled) {
-  border-color: #1E293B;
-  background-color: #1E293B;
+  border-color: #2E2A6E;
+  background-color: #2E2A6E;
+  box-shadow: 0 8px 22px -6px rgba(49, 46, 129, 0.44);
 }
 
 html.light .btn-secondary {
-  border-color: rgba(15, 23, 42, 0.14);
-  background-color: #FFFFFF;
-  color: #1E293B;
+  border-color: rgba(49, 46, 129, 0.14);
+  background-color: rgba(255, 255, 255, 0.92);
+  color: #1E1B4B;
 }
 
 html.light .btn-secondary:hover:not(:disabled) {
-  border-color: rgba(15, 23, 42, 0.24);
-  background-color: rgba(15, 23, 42, 0.05);
-  color: #0F172A;
+  border-color: rgba(79, 70, 229, 0.30);
+  background-color: rgba(79, 70, 229, 0.06);
+  color: #161529;
 }
 
 html.light .btn-crimson {
@@ -316,33 +367,45 @@ html.light .btn-crimson:hover:not(:disabled) {
 }
 
 html.light .input-field {
-  border-color: rgba(15, 23, 42, 0.14);
-  background-color: #FFFFFF;
-  color: #0F172A;
+  border-color: rgba(49, 46, 129, 0.14);
+  background-color: rgba(255, 255, 255, 0.92);
+  color: #161529;
 }
 
 html.light .input-field::placeholder {
-  color: #64748B;
+  color: #6E6C8A;
 }
 
 html.light .input-field:focus {
-  border-color: rgba(15, 23, 42, 0.35);
+  border-color: rgba(79, 70, 229, 0.44);
   background-color: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.10);
 }
 
 html.light .badge {
-  border-color: rgba(15, 23, 42, 0.12);
-  background-color: rgba(15, 23, 42, 0.045);
-  color: #334155;
+  border-color: rgba(49, 46, 129, 0.13);
+  background-color: rgba(49, 46, 129, 0.055);
+  color: #312E59;
 }
 
-/* Solid dark surfaces -> crisp light surfaces */
+html.light .format-tag {
+  border-color: rgba(49, 46, 129, 0.14);
+  background-color: rgba(255, 255, 255, 0.84);
+  color: #373552;
+  backdrop-filter: blur(4px);
+}
+
+html.light .mine-tournament-row {
+  border-left-color: #4F46E5;
+}
+
+/* Solid dark surfaces -> crisp tinted light surfaces */
 html.light .bg-\[\#050608\] {
-  background-color: #F6F7FA;
+  background-color: #F3F4FA;
 }
 
 html.light .bg-\[\#07080A\] {
-  background-color: #F1F4F8;
+  background-color: #ECEEF7;
 }
 
 html.light .bg-\[\#0B0D14\] {
@@ -366,7 +429,7 @@ html.light .bg-\[\#0B0D14\]\/95 {
 }
 
 html.light .bg-\[\#11141A\] {
-  background-color: #E8ECF2;
+  background-color: #E5E7F3;
 }
 
 html.light .bg-\[\#12151C\],
@@ -381,7 +444,7 @@ html.light .bg-\[\#161922\]\/98 {
 }
 
 html.light .hover\:bg-\[\#232836\]:hover {
-  background-color: #E2E8F0;
+  background-color: #DFE2F2;
 }
 
 html.light .bg-\[\#0C1F19\] {
@@ -394,83 +457,83 @@ html.light .bg-\[\#22090D\] {
 
 html.light .bg-\[\#F4F6F8\],
 html.light .bg-white {
-  background-color: #0F172A;
+  background-color: #1E1B4B;
 }
 
 html.light .hover\:bg-\[\#F4F6F8\]:hover,
 html.light .hover\:bg-white:hover {
-  background-color: #1E293B;
+  background-color: #2E2A6E;
 }
 
 /* Modal scrims */
 html.light .bg-black\/70,
 html.light .bg-black\/75,
 html.light .bg-black\/80 {
-  background-color: rgba(15, 23, 42, 0.45);
+  background-color: rgba(22, 21, 41, 0.45);
 }
 
-/* Translucent white surfaces -> subtle slate tints */
+/* Translucent white surfaces -> subtle cool-indigo neutral tints */
 html.light .bg-white\/\[0\.015\],
 html.light .bg-white\/\[0\.02\] {
-  background-color: rgba(15, 23, 42, 0.02);
+  background-color: rgba(49, 46, 129, 0.025);
 }
 
 html.light .bg-white\/\[0\.025\],
 html.light .bg-white\/\[0\.03\] {
-  background-color: rgba(15, 23, 42, 0.028);
+  background-color: rgba(49, 46, 129, 0.032);
 }
 
 html.light .bg-white\/\[0\.035\],
 html.light .bg-white\/\[0\.04\] {
-  background-color: rgba(15, 23, 42, 0.038);
+  background-color: rgba(49, 46, 129, 0.042);
 }
 
 html.light .bg-white\/\[0\.045\],
 html.light .bg-white\/\[0\.05\] {
-  background-color: rgba(15, 23, 42, 0.048);
+  background-color: rgba(49, 46, 129, 0.052);
 }
 
 html.light .bg-white\/\[0\.06\],
 html.light .bg-white\/\[0\.07\] {
-  background-color: rgba(15, 23, 42, 0.058);
+  background-color: rgba(49, 46, 129, 0.062);
 }
 
 html.light .bg-white\/\[0\.08\],
 html.light .bg-white\/\[0\.09\] {
-  background-color: rgba(15, 23, 42, 0.07);
+  background-color: rgba(49, 46, 129, 0.075);
 }
 
 html.light .bg-white\/\[0\.1\],
 html.light .bg-white\/10 {
-  background-color: rgba(15, 23, 42, 0.08);
+  background-color: rgba(49, 46, 129, 0.088);
 }
 
 html.light .bg-white\/\[0\.12\],
 html.light .bg-white\/\[0\.13\] {
-  background-color: rgba(15, 23, 42, 0.09);
+  background-color: rgba(49, 46, 129, 0.098);
 }
 
 html.light .bg-white\/\[0\.14\],
 html.light .bg-white\/\[0\.15\],
 html.light .bg-white\/15 {
-  background-color: rgba(15, 23, 42, 0.10);
+  background-color: rgba(49, 46, 129, 0.11);
 }
 
-/* Hover translucent white surfaces */
+/* Hover translucent white surfaces -> soft cool-indigo hover tint */
 html.light .hover\:bg-white\/\[0\.015\]:hover,
 html.light .hover\:bg-white\/\[0\.02\]:hover,
 html.light .hover\:bg-white\/\[0\.025\]:hover,
 html.light .hover\:bg-white\/\[0\.03\]:hover,
 html.light .hover\:bg-white\/\[0\.035\]:hover,
 html.light .hover\:bg-white\/\[0\.04\]:hover {
-  background-color: rgba(15, 23, 42, 0.04);
+  background-color: rgba(79, 70, 229, 0.05);
 }
 
 html.light .hover\:bg-white\/\[0\.045\]:hover,
 html.light .hover\:bg-white\/\[0\.05\]:hover,
 html.light .hover\:bg-white\/\[0\.06\]:hover,
 html.light .hover\:bg-white\/\[0\.07\]:hover {
-  background-color: rgba(15, 23, 42, 0.06);
+  background-color: rgba(79, 70, 229, 0.07);
 }
 
 html.light .hover\:bg-white\/\[0\.08\]:hover,
@@ -478,7 +541,7 @@ html.light .hover\:bg-white\/\[0\.09\]:hover,
 html.light .hover\:bg-white\/\[0\.1\]:hover,
 html.light .hover\:bg-white\/10:hover,
 html.light .group:hover .group-hover\:bg-white\/\[0\.11\] {
-  background-color: rgba(15, 23, 42, 0.085);
+  background-color: rgba(79, 70, 229, 0.095);
 }
 
 html.light .hover\:bg-white\/\[0\.12\]:hover,
@@ -488,113 +551,113 @@ html.light .hover\:bg-white\/\[0\.16\]:hover,
 html.light .hover\:bg-white\/\[0\.18\]:hover,
 html.light .hover\:bg-white\/\[0\.2\]:hover,
 html.light .hover\:bg-white\/20:hover {
-  background-color: rgba(15, 23, 42, 0.125);
+  background-color: rgba(79, 70, 229, 0.13);
 }
 
 /* Borders */
 html.light .border-white\/\[0\.06\],
 html.light .border-white\/\[0\.07\],
 html.light .border-white\/\[0\.08\] {
-  border-color: rgba(15, 23, 42, 0.09);
+  border-color: rgba(49, 46, 129, 0.10);
 }
 
 html.light .border-white\/\[0\.09\],
 html.light .border-white\/\[0\.1\],
 html.light .border-white\/\[0\.12\],
 html.light .border-white\/\[0\.13\] {
-  border-color: rgba(15, 23, 42, 0.12);
+  border-color: rgba(49, 46, 129, 0.13);
 }
 
 html.light .border-white\/\[0\.14\],
 html.light .border-white\/\[0\.15\],
 html.light .border-white\/\[0\.18\] {
-  border-color: rgba(15, 23, 42, 0.15);
+  border-color: rgba(49, 46, 129, 0.16);
 }
 
 html.light .border-white\/\[0\.2\],
 html.light .border-white\/\[0\.22\],
 html.light .border-white\/25 {
-  border-color: rgba(15, 23, 42, 0.20);
+  border-color: rgba(49, 46, 129, 0.21);
 }
 
 html.light .border-white\/\[0\.28\],
 html.light .border-white\/30 {
-  border-color: rgba(15, 23, 42, 0.26);
+  border-color: rgba(49, 46, 129, 0.28);
 }
 
 html.light .border-\[\#F4F6F8\] {
-  border-color: #0F172A;
+  border-color: #1E1B4B;
 }
 
 html.light .border-l-\[\#F4F6F8\] {
-  border-left-color: #0F172A;
+  border-left-color: #1E1B4B;
 }
 
 html.light .hover\:border-white\/\[0\.14\]:hover,
 html.light .hover\:border-white\/\[0\.16\]:hover,
 html.light .hover\:border-white\/\[0\.18\]:hover {
-  border-color: rgba(15, 23, 42, 0.22);
+  border-color: rgba(79, 70, 229, 0.24);
 }
 
 html.light .hover\:border-white\/\[0\.24\]:hover,
 html.light .hover\:border-white\/\[0\.25\]:hover,
 html.light .hover\:border-white\/\[0\.3\]:hover,
 html.light .hover\:border-white\/\[0\.32\]:hover {
-  border-color: rgba(15, 23, 42, 0.28);
+  border-color: rgba(79, 70, 229, 0.30);
 }
 
 html.light .hover\:border-white\/\[0\.35\]:hover,
 html.light .hover\:border-white\/\[0\.4\]:hover {
-  border-color: rgba(15, 23, 42, 0.36);
+  border-color: rgba(79, 70, 229, 0.38);
 }
 
 html.light .focus\:border-white\/\[0\.2\]:focus,
 html.light .focus\:border-white\/\[0\.22\]:focus,
 html.light .focus\:border-white\/\[0\.24\]:focus,
 html.light .focus\:border-white\/\[0\.28\]:focus {
-  border-color: rgba(15, 23, 42, 0.38);
+  border-color: rgba(79, 70, 229, 0.42);
 }
 
 /* Dividers & Rings */
 html.light .divide-white\/\[0\.04\] > :not([hidden]) ~ :not([hidden]),
 html.light .divide-white\/\[0\.05\] > :not([hidden]) ~ :not([hidden]),
 html.light .divide-white\/\[0\.06\] > :not([hidden]) ~ :not([hidden]) {
-  border-color: rgba(15, 23, 42, 0.08);
+  border-color: rgba(49, 46, 129, 0.09);
 }
 
 html.light .divide-white\/\[0\.08\] > :not([hidden]) ~ :not([hidden]) {
-  border-color: rgba(15, 23, 42, 0.11);
+  border-color: rgba(49, 46, 129, 0.12);
 }
 
 html.light .ring-white\/\[0\.12\] {
-  --tw-ring-color: rgba(15, 23, 42, 0.14);
+  --tw-ring-color: rgba(49, 46, 129, 0.15);
 }
 
 /* Typography colors */
 html.light .text-white,
 html.light .text-\[\#F4F6F8\] {
-  color: #0F172A;
+  color: #161529;
 }
 
 html.light .text-\[\#E2E8F0\],
 html.light .text-\[\#D4D8DF\],
 html.light .text-\[\#CBD2DC\] {
-  color: #334155;
+  color: #373552;
 }
 
 html.light .text-\[\#9A9FA8\],
 html.light .text-\[\#8C94A2\],
 html.light .text-\[\#8E95A2\],
 html.light .text-\[\#9CA3AF\] {
-  color: #475569;
+  color: #555370;
 }
 
 html.light .text-\[\#636A75\] {
-  color: #64748B;
+  color: #6E6C8A;
 }
 
 html.light .text-white\/20 {
-  color: rgba(15, 23, 42, 0.20);
+  color: rgba(49, 46, 129, 0.22);
 }
 
 html.light .text-\[\#050608\],
@@ -606,12 +669,12 @@ html.light .hover\:text-white:hover,
 html.light .hover\:text-\[\#F4F6F8\]:hover,
 html.light .group:hover .group-hover\:text-white,
 html.light .group:hover .group-hover\:text-\[\#F4F6F8\] {
-  color: #0F172A;
+  color: #161529;
 }
 
 html.light .hover\:text-\[\#CBD2DC\]:hover,
 html.light .hover\:text-\[\#9A9FA8\]:hover {
-  color: #1E293B;
+  color: #2E2A6E;
 }
 
 /* Semantic accent text colors tuned for WCAG contrast on light surfaces */
@@ -659,8 +722,12 @@ html.light .text-\[\#67E8F9\] {
   color: #0E7490;
 }
 
+html.light .mine-section-heading {
+  color: #3730A3;
+}
+
 html.light .placeholder-\[\#636A75\]::placeholder {
-  color: #64748B;
+  color: #6E6C8A;
 }
 
 /* Protection: solid accent pills & dark overlay buttons keep crisp white text */

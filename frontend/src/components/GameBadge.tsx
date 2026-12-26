@@ -20,9 +20,11 @@ export function GameBadge({
         <img
           src={theme.logoSrc}
           alt={name || theme.monogram}
-          className={`h-full w-full object-contain p-1.5 ${
-            theme.invertLogo ? "game-logo-invert" : ""
-          }`}
+          className={`h-full w-full ${
+            theme.fullBleedLogo
+              ? "rounded-[6px] object-cover p-0.5"
+              : "object-contain p-1.5"
+          } ${theme.invertLogo ? "game-logo-invert" : ""}`}
         />
       ) : (
         <span className={`font-mono text-[10px] font-semibold tracking-wider ${theme.textClass}`}>

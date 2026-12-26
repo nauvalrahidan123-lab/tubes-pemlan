@@ -334,6 +334,7 @@ class Notification(Base):
     title: Mapped[str] = mapped_column(String(120), default="Notifikasi")
     message: Mapped[str] = mapped_column(Text)
     type: Mapped[str] = mapped_column(String(40), default="general")
+    target_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
@@ -347,6 +348,7 @@ class UserProfile(Base):
     display_name: Mapped[str | None] = mapped_column(String(60), nullable=True)
     bio: Mapped[str | None] = mapped_column(String(300), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    banner_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     favorite_game_id: Mapped[int | None] = mapped_column(
         ForeignKey("games.id", ondelete="SET NULL"), nullable=True
     )

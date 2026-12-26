@@ -3,17 +3,18 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Eye, EyeOff, Flag, Pencil, Trophy, X } from "lucide-react";
+import { ArrowRight, Camera, Copy, Eye, EyeOff, Flag, ImagePlus, Pencil, Trash2, Trophy, X } from "lucide-react";
 import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatShortDate, formatTournamentFormat } from "@/lib/format";
+import { formatShortDate, formatTournamentFormat, getGameTheme } from "@/lib/format";
 import type { GameOut, UserGameAccountOut, UserHistoryOut, UserProfileOut } from "@/lib/types";
+import { GameBadge } from "@/components/GameBadge";
 import { ModalPortal } from "@/components/ModalPortal";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Toast } from "@/components/Toast";
 import { UserAvatar } from "@/components/UserAvatar";
 
-type ProfileTab = "overview" | "matches" | "settings";
+type ProfileTab = "overview" | "matches";
 
 const OUTCOME_LABEL: Record<string, string> = {
   win: "Menang",
@@ -39,6 +40,120 @@ function resolveAvatarUrl(url?: string | null): string | null {
   return null;
 }
 
+function LaurelWreathSvg({ className = "h-12 w-12" }: { className?: string }) {
+  const leafAngles = [-52, -32, -12, 8, 28, 48];
+  return (
+    <svg viewBox="0 0 64 64" className={className} fill="none" aria-hidden="true">
+      {/* Left stem */}
+      <path
+        d="M24 53C13 46 9 34 11 22c1-5 3-9 6-12"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        opacity="0.7"
+      />
+      {/* Right stem */}
+      <path
+        d="M40 53c11-7 15-19 13-31-1-5-3-9-6-12"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        opacity="0.7"
+      />
+      {/* Left paired leaves */}
+      {leafAngles.map((deg, i) => {
+        const t = i / (leafAngles.length - 1);
+        const y = 46 - t * 30;
+        const x = 18 - Math.sin(t * Math.PI) * 6;
+        return (
+          <g key={`l-${i}`} transform={`translate(${x} ${y}) rotate(${deg})`}>
+            <path d="M0 0C-4 -2 -7 -6 -5 -9C-2 -7 0 -3 0 0Z" fill="currentColor" />
+            <path d="M0 0C3 -3 4 -7 2 -10C-1 -7 -1 -3 0 0Z" fill="currentColor" opacity="0.82" />
+          </g>
+        );
+      })}
+      {/* Right paired leaves (mirrored) */}
+      {leafAngles.map((deg, i) => {
+        const t = i / (leafAngles.length - 1);
+        const y = 46 - t * 30;
+        const x = 46 + Math.sin(t * Math.PI) * 6;
+        return (
+          <g key={`r-${i}`} transform={`translate(${x} ${y}) rotate(${-deg}) scale(-1 1)`}>
+            <path d="M0 0C-4 -2 -7 -6 -5 -9C-2 -7 0 -3 0 0Z" fill="currentColor" />
+            <path d="M0 0C3 -3 4 -7 2 -10C-1 -7 -1 -3 0 0Z" fill="currentColor" opacity="0.82" />
+          </g>
+        );
+      })}
+      {/* Bottom tie */}
+      <path
+        d="M27 54.5c3 1.5 7 1.5 10 0"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        opacity="0.85"
+      />
+    </svg>
+  );
+}
+
+function MetallicTrophySvg({ tier }: { tier: 1 | 2 | 3 }) {
+  const palette =
+    tier === 1
+      ? { hi: "#FEF9C3", mid: "#FBBF24", lo: "#B45309", edge: "#FDE047" }
+      : tier === 2
+        ? { hi: "#FFFFFF", mid: "#CBD5E1", lo: "#475569", edge: "#E2E8F0" }
+        : { hi: "#FDE68A", mid: "#D97706", lo: "#7C2D12", edge: "#F59E0B" };
+  const gid = `bh-cup-${tier}`;
+  return (
+    <svg viewBox="0 0 48 48" className="h-8 w-8 drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]" aria-hidden="true">
+      <defs>
+        <linearGradient id={gid} x1="0.15" y1="0" x2="0.85" y2="1">
+          <stop offset="0%" stopColor={palette.hi} />
+          <stop offset="48%" stopColor={palette.mid} />
+          <stop offset="100%" stopColor={palette.lo} />
+        </linearGradient>
+      </defs>
+      {/* Left & right sculpted handles */}
+      <path
+        d="M14 13H9.5c-.8 0-1.5.7-1.5 1.5C8 20 11 23.5 15.5 24.5"
+        fill="none"
+        stroke={palette.mid}
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+      <path
+        d="M34 13h4.5c.8 0 1.5.7 1.5 1.5 0 5.5-3 9-7.5 10"
+        fill="none"
+        stroke={palette.mid}
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+      {/* Main cup bowl */}
+      <path
+        d="M13 10h22v10.5C35 27.4 30.1 32 24 32s-11-4.6-11-11.5V10z"
+        fill={`url(#${gid})`}
+        stroke={palette.edge}
+        strokeWidth="0.9"
+      />
+      {/* Cup specular highlight */}
+      <path
+        d="M17 12.5v7.5c0 4.2 1.8 7.5 4.2 9-2.4-.9-5.8-4-5.8-9v-7.5H17z"
+        fill="#FFFFFF"
+        opacity="0.45"
+      />
+      {/* Subtle rim */}
+      <rect x="12" y="8.5" width="24" height="2.6" rx="1.3" fill={palette.hi} />
+      {/* Stem */}
+      <path d="M21.5 31.5h5v5.5h-5z" fill={`url(#${gid})`} />
+      {/* Pedestal base */}
+      <rect x="16.5" y="36.5" width="15" height="3.2" rx="1.2" fill={`url(#${gid})`} />
+      <rect x="14" y="39.5" width="20" height="3.5" rx="1.2" fill={palette.lo} stroke={palette.mid} strokeWidth="0.8" />
+      {/* Tiny emblem highlight on bowl */}
+      <path d="M24 16l1.7 3.4 3.8.5-2.7 2.6.6 3.7L24 24.4l-3.4 1.8.6-3.7-2.7-2.6 3.8-.5L24 16z" fill="#FFFFFF" opacity="0.42" />
+    </svg>
+  );
+}
+
 export default function UserProfilePage() {
   const params = useParams<{ id: string }>();
   const userId = Number(params.id);
@@ -50,18 +165,26 @@ export default function UserProfilePage() {
   const [games, setGames] = useState<GameOut[]>([]);
   const [gameAccounts, setGameAccounts] = useState<UserGameAccountOut[]>([]);
   const [avatarBroken, setAvatarBroken] = useState(false);
+  const [bannerBroken, setBannerBroken] = useState(false);
 
   const [ignGameId, setIgnGameId] = useState<string>("");
   const [ignValue, setIgnValue] = useState("");
   const [ignServerId, setIgnServerId] = useState("");
 
   const [showReportUser, setShowReportUser] = useState(false);
+  const [showEditProfile, setShowEditProfile] = useState(false);
+  const [editTab, setEditTab] = useState<"profil" | "games" | "security">("profil");
+  const [showAllTrophies, setShowAllTrophies] = useState(false);
+  const [showAllGameAccounts, setShowAllGameAccounts] = useState(false);
+  const [tournamentSubTab, setTournamentSubTab] = useState<"joined" | "hosted">("joined");
+  const [matchFilter, setMatchFilter] = useState<"all" | "win" | "loss" | "pending">("all");
   const [reportReason, setReportReason] = useState("");
 
   const [displayName, setDisplayName] = useState("");
   const [bio, setBio] = useState("");
   const [favoriteGameId, setFavoriteGameId] = useState<string>("");
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -76,6 +199,7 @@ export default function UserProfilePage() {
   const loadProfile = useCallback(async () => {
     setError(null);
     setAvatarBroken(false);
+    setBannerBroken(false);
     try {
       const [p, h, gList, accs] = await Promise.all([
         apiFetch<UserProfileOut>(`/api/users/${userId}`),
@@ -164,6 +288,50 @@ export default function UserProfilePage() {
     }
   }
 
+  async function handleBannerUpload(file: File | null) {
+    if (!file || uploadingBanner) return;
+    if (!file.type.startsWith("image/")) {
+      setError("File banner harus berupa gambar (PNG, JPG, WEBP, atau GIF).");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Ukuran banner maksimal 5 MB.");
+      return;
+    }
+    setUploadingBanner(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch<{ banner_url: string }>("/api/users/me/banner", {
+        method: "POST",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
+      setMessage("Banner profil berhasil diperbarui.");
+      await loadProfile();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal mengunggah banner profil.");
+    } finally {
+      setUploadingBanner(false);
+    }
+  }
+
+  async function handleRemoveBanner() {
+    if (uploadingBanner) return;
+    setUploadingBanner(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch("/api/users/me/banner", { method: "DELETE" });
+      setMessage("Banner profil dikembalikan ke banner game favorit.");
+      await loadProfile();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal menghapus banner profil.");
+    } finally {
+      setUploadingBanner(false);
+    }
+  }
+
   async function handleChangePassword(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -208,6 +376,18 @@ export default function UserProfilePage() {
       await loadProfile();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal menyimpan akun game.");
+    }
+  }
+
+  async function handleDeleteGameAccount(gameId: number, gameName: string) {
+    setError(null);
+    setMessage(null);
+    try {
+      await apiFetch(`/api/users/me/game-accounts/${gameId}`, { method: "DELETE" });
+      setMessage(`Akun game ${gameName} dihapus.`);
+      await loadProfile();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal menghapus akun game.");
     }
   }
 
@@ -287,8 +467,12 @@ export default function UserProfilePage() {
   const tabs: Array<{ key: ProfileTab; label: string; count?: number }> = [
     { key: "overview", label: "Ringkasan" },
     { key: "matches", label: "Pertandingan", count: history?.matches.length ?? 0 },
-    ...(isMe ? [{ key: "settings" as const, label: "Pengaturan" }] : []),
   ];
+
+  const favGameTheme = getGameTheme(profile.favorite_game_name);
+  const gameMap = new Map(games.map((g) => [g.id, g.name]));
+  const customBannerSrc = !bannerBroken ? resolveAvatarUrl(profile.banner_url) : null;
+  const heroBannerSrc = customBannerSrc || favGameTheme.bannerSrc;
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
@@ -297,11 +481,45 @@ export default function UserProfilePage() {
         <Toast type="error" message={error} onClose={setError} />
       </div>
 
-      {/* Hero Profile Header */}
-      <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <div className="relative shrink-0">
+      {/* Hero Profile Header with Favorite Game Banner */}
+      <section className="surface-panel relative overflow-hidden rounded-2xl">
+        {/* Blended custom banner or official favorite game banner backdrop */}
+        {heroBannerSrc ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-full overflow-hidden sm:w-[70%]"
+            style={{
+              maskImage:
+                "linear-gradient(to right, transparent 0%, rgba(0,0,0,0.45) 30%, rgba(0,0,0,0.92) 72%, rgba(0,0,0,0.95) 100%)",
+              WebkitMaskImage:
+                "linear-gradient(to right, transparent 0%, rgba(0,0,0,0.45) 30%, rgba(0,0,0,0.92) 72%, rgba(0,0,0,0.95) 100%)",
+            }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={heroBannerSrc}
+              alt=""
+              loading="lazy"
+              onError={() => {
+                if (customBannerSrc) setBannerBroken(true);
+              }}
+              className="profile-banner-art h-full w-full object-cover object-[center_22%]"
+            />
+          </div>
+        ) : null}
+
+        {/* Subtle ambient accent glow behind avatar */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background: `radial-gradient(380px circle at 10% 35%, ${favGameTheme.accentHex}22, transparent 70%)`,
+          }}
+        />
+
+        <div className="relative z-10 flex flex-wrap items-start justify-between gap-4 p-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <div className="relative shrink-0 self-start sm:self-center">
               {resolveAvatarUrl(profile.avatar_url) && !avatarBroken ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
@@ -309,10 +527,10 @@ export default function UserProfilePage() {
                   alt={profile.display_name || profile.username}
                   loading="lazy"
                   onError={() => setAvatarBroken(true)}
-                  className="h-20 w-20 rounded-full bg-[#11141A] object-cover ring-2 ring-white/[0.12]"
+                  className="h-24 w-24 rounded-full bg-[#11141A] object-cover ring-2 ring-white/[0.2]"
                 />
               ) : (
-                <div className="flex h-20 w-20 items-center justify-center rounded-full bg-white/[0.08] text-xl font-semibold uppercase text-[#F4F6F8] ring-2 ring-white/[0.12]">
+                <div className="flex h-24 w-24 items-center justify-center rounded-full bg-white/[0.1] text-2xl font-semibold uppercase text-[#F4F6F8] ring-2 ring-white/[0.2]">
                   {profile.username.slice(0, 2)}
                 </div>
               )}
@@ -320,7 +538,7 @@ export default function UserProfilePage() {
                 <label
                   title="Ganti foto profil"
                   aria-label="Ganti foto profil"
-                  className={`absolute -bottom-0.5 -right-0.5 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/[0.2] bg-[#161922] text-[#F4F6F8] shadow-md transition-colors hover:bg-[#232836] ${
+                  className={`absolute bottom-0 right-0 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/[0.22] bg-[#161922] text-[#F4F6F8] shadow-md transition-colors hover:bg-[#232836] ${
                     uploadingAvatar ? "pointer-events-none opacity-60" : ""
                   }`}
                 >
@@ -337,26 +555,62 @@ export default function UserProfilePage() {
                 </label>
               ) : null}
             </div>
-            <div className="min-w-0 pt-0.5">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <h1 className="text-xl font-semibold tracking-tight text-[#F4F6F8]">
+
+            <div className="min-w-0 space-y-1.5">
+              {/* 1. Username / Display Name */}
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-2xl font-bold tracking-tight text-[#F4F6F8]">
                   {profile.display_name || profile.username}
                 </h1>
+              </div>
+
+              {/* 2. Logo game favorit + nama game favorit */}
+              {profile.favorite_game_name ? (
+                <div className="flex items-center gap-2 text-xs font-medium text-[#E2E8F0]">
+                  {favGameTheme.logoSrc ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={favGameTheme.logoSrc}
+                      alt=""
+                      loading="lazy"
+                      className={`h-4 w-4 shrink-0 ${
+                        favGameTheme.fullBleedLogo
+                          ? "rounded-[4px] object-cover"
+                          : "object-contain"
+                      } ${favGameTheme.invertLogo ? "game-logo-invert" : ""}`}
+                    />
+                  ) : null}
+                  <span>{profile.favorite_game_name}</span>
+                </div>
+              ) : null}
+
+              {/* 3. @tag + Discord-style role pills */}
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#9A9FA8]">
+                <span className="mr-1 font-mono">@{profile.username}</span>
                 {profile.role === "admin" ? (
-                  <span className="rounded-full border border-[#FF4655]/35 bg-[#FF4655]/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#FF858F]">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-[#E2E8F0]">
+                    <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#FF4655]" />
                     Admin
                   </span>
-                ) : null}
-                {profile.favorite_game_name ? (
-                  <span className="text-xs text-[#9A9FA8]">{profile.favorite_game_name}</span>
-                ) : null}
+                ) : (
+                  <>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-[#E2E8F0]">
+                      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#34D399]" />
+                      Player
+                    </span>
+                    {profile.is_organizer ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-[#E2E8F0]">
+                        <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#818CF8]" />
+                        Organizer
+                      </span>
+                    ) : null}
+                  </>
+                )}
               </div>
-              <div className="mt-0.5 text-xs text-[#636A75]">
-                @{profile.username}
-                {profile.role !== "admin" && profile.is_organizer ? " · Organizer" : ""}
-              </div>
+
+              {/* 4. Bio */}
               {profile.bio ? (
-                <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-[#CBD2DC]">
+                <p className="max-w-xl pt-0.5 text-sm leading-relaxed text-[#CBD2DC]">
                   {profile.bio}
                 </p>
               ) : null}
@@ -364,14 +618,26 @@ export default function UserProfilePage() {
           </div>
 
           <div className="flex items-center gap-2">
-            {!isMe && user ? (
+            {isMe ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditTab("profil");
+                  setShowEditProfile(true);
+                }}
+                className="btn-secondary h-8 rounded-xl px-3.5 text-xs font-medium backdrop-blur-md"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Edit Profil
+              </button>
+            ) : user ? (
               <>
                 <button
                   type="button"
                   onClick={() => void handleToggleFollow()}
                   className={
                     profile.is_following
-                      ? "btn-secondary px-3.5 py-1.5 text-xs"
+                      ? "btn-secondary px-3.5 py-1.5 text-xs backdrop-blur-md"
                       : "btn-primary px-4 py-1.5 text-xs"
                   }
                 >
@@ -383,7 +649,7 @@ export default function UserProfilePage() {
                     title="Laporkan pengguna"
                     aria-label="Laporkan pengguna"
                     onClick={() => setShowReportUser((v) => !v)}
-                    className="rounded-lg border border-white/[0.1] bg-white/[0.03] p-2 text-[#9A9FA8] transition-colors hover:border-[#FF4655]/40 hover:text-[#FF858F]"
+                    className="rounded-lg border border-white/[0.12] bg-white/[0.05] p-2 text-[#9A9FA8] backdrop-blur-md transition-colors hover:border-[#FF4655]/40 hover:text-[#FF858F]"
                   >
                     <Flag className="h-3.5 w-3.5" />
                   </button>
@@ -393,36 +659,43 @@ export default function UserProfilePage() {
           </div>
         </div>
 
-        {/* Clean Horizontal Stats Row */}
-        <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 border-t border-white/[0.06] pt-4 text-xs text-[#9A9FA8]">
-          <span>
-            <strong className="font-semibold tabular-nums text-[#F4F6F8]">
-              {profile.followers_count}
-            </strong>{" "}
-            pengikut
-          </span>
-          <span>
-            <strong className="font-semibold tabular-nums text-[#F4F6F8]">
-              {profile.following_count}
-            </strong>{" "}
-            mengikuti
-          </span>
-          <span>
-            <strong className="font-semibold tabular-nums text-[#F4F6F8]">
-              {profile.posts_count}
-            </strong>{" "}
-            postingan
-          </span>
-          <span>
-            <strong className="font-semibold tabular-nums text-[#F4F6F8]">
-              {profile.tournaments_played}
-            </strong>{" "}
-            turnamen
-          </span>
-          <span>
-            <strong className="font-semibold tabular-nums text-[#34D399]">{profile.wins}</strong>{" "}
-            menang
-          </span>
+        {/* Clean Social-Style Inline Stats Bar (X / Instagram / Esports style) */}
+        <div className="profile-stats-bar relative z-10 flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-white/[0.08] px-6 py-3 text-xs">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[#9A9FA8]">
+            <span>
+              <strong className="mr-1 font-semibold tabular-nums text-[#F4F6F8]">
+                {profile.followers_count}
+              </strong>
+              Pengikut
+            </span>
+            <span>
+              <strong className="mr-1 font-semibold tabular-nums text-[#F4F6F8]">
+                {profile.following_count}
+              </strong>
+              Mengikuti
+            </span>
+            <span>
+              <strong className="mr-1 font-semibold tabular-nums text-[#F4F6F8]">
+                {profile.posts_count}
+              </strong>
+              Postingan
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[#9A9FA8] sm:border-l sm:border-white/[0.1] sm:pl-5">
+            <span>
+              <strong className="mr-1 font-semibold tabular-nums text-[#F4F6F8]">
+                {profile.tournaments_played}
+              </strong>
+              Turnamen
+            </span>
+            <span>
+              <strong className="mr-1 font-semibold tabular-nums text-[#FBBF24]">
+                {profile.trophies?.filter((t) => t.rank === 1).length ?? 0}
+              </strong>
+              Juara
+            </span>
+          </div>
         </div>
       </section>
 
@@ -515,403 +788,880 @@ export default function UserProfilePage() {
       {tab === "overview" ? (
         <div className="space-y-5">
           <div className="grid gap-5 lg:grid-cols-2">
-            {/* Trophy Case */}
-            <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
-                  <Trophy className="h-3.5 w-3.5 text-[#FBBF24]" />
-                  Trophy Case
-                </h2>
-                <span className="font-mono text-[11px] text-[#636A75]">
-                  {profile.trophies?.length ?? 0}
+          {/* Trophy Case */}
+          <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
+                <Trophy className="h-3.5 w-3.5 text-[#FBBF24]" />
+                Trophy Case
+                <span className="font-mono text-[11px] font-normal text-[#636A75]">
+                  ({profile.trophies?.length ?? 0})
                 </span>
-              </div>
-              {!profile.trophies || profile.trophies.length === 0 ? (
-                <p className="text-xs text-[#636A75]">Belum ada podium turnamen selesai.</p>
-              ) : (
-                <div className="space-y-2">
-                  {profile.trophies.map((tr) => {
-                    const rankStyle =
-                      tr.rank === 1
-                        ? "border-[#FBBF24]/35 bg-[#FBBF24]/[0.08] text-[#FDE68A]"
-                        : tr.rank === 2
-                          ? "border-[#CBD5E1]/30 bg-[#CBD5E1]/[0.06] text-[#E2E8F0]"
-                          : "border-[#D97706]/35 bg-[#D97706]/[0.08] text-[#FCD34D]";
-                    return (
-                      <Link
-                        key={`${tr.tournament_id}-${tr.rank}-${tr.team_id ?? "solo"}`}
-                        href={`/tournaments/${tr.tournament_id}`}
-                        className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs transition-opacity hover:opacity-90 ${rankStyle}`}
-                      >
+              </h2>
+              {profile.trophies && profile.trophies.length > 3 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowAllTrophies((v) => !v)}
+                  className="text-[11px] font-medium text-[#9A9FA8] transition-colors hover:text-[#F4F6F8]"
+                >
+                  {showAllTrophies ? "Tampilkan lebih sedikit" : `Lihat semua (${profile.trophies.length})`}
+                </button>
+              ) : null}
+            </div>
+            {!profile.trophies || profile.trophies.length === 0 ? (
+              <p className="text-xs text-[#636A75]">Belum ada podium turnamen selesai.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {(showAllTrophies ? profile.trophies : profile.trophies.slice(0, 3)).map((tr) => {
+                  const tier = tr.rank === 1 ? 1 : tr.rank === 2 ? 2 : 3;
+                  return (
+                    <Link
+                      key={`${tr.tournament_id}-${tr.rank}-${tr.team_id ?? "solo"}`}
+                      href={`/tournaments/${tr.tournament_id}`}
+                      className={`trophy-card-${tier} group relative flex items-center justify-between gap-3 overflow-hidden rounded-xl border px-4 py-3.5 text-xs transition-all duration-200 hover:-translate-y-0.5`}
+                    >
+                      {/* Bottom metallic light wave & subtle diagonal gleam */}
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -bottom-5 -left-4 right-0 h-10 bg-gradient-to-r from-transparent via-white/[0.14] to-transparent opacity-60 blur-md"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -right-6 -top-10 h-28 w-28 rotate-12 bg-gradient-to-b from-white/[0.16] to-transparent opacity-55 blur-lg transition-opacity group-hover:opacity-90"
+                      />
+                      <div className="relative z-10 flex min-w-0 items-center gap-3.5">
+                        {/* Sculpted metallic cup framed by real leafed laurel wreath */}
+                        <div className={`trophy-laurel-${tier} relative flex h-14 w-14 shrink-0 items-center justify-center`}>
+                          <LaurelWreathSvg className="h-14 w-14 drop-shadow-[0_0_10px_currentColor]" />
+                          <span className="absolute -translate-y-0.5">
+                            <MetallicTrophySvg tier={tier} />
+                          </span>
+                        </div>
                         <div className="min-w-0">
-                          <div className="truncate font-semibold">{tr.tournament_name}</div>
+                          <div className="truncate text-[15px] font-bold tracking-tight">
+                            {tr.tournament_name}
+                          </div>
                           <div className="mt-0.5 truncate text-[11px] opacity-80">
                             {tr.game_name || "Esports"}
                             {tr.team_name ? ` · ${tr.team_name}` : ""}
                           </div>
                         </div>
-                        <span className="shrink-0 font-mono text-sm font-bold">#{tr.rank}</span>
-                      </Link>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
+                      </div>
 
-            {/* Game Accounts */}
-            <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
-                  Akun Game
-                </h2>
+                      {/* Rank framed by real leafed laurel wreath */}
+                      <div className={`trophy-laurel-${tier} relative z-10 flex h-12 w-12 shrink-0 items-center justify-center`}>
+                        <LaurelWreathSvg className="h-12 w-12 opacity-95" />
+                        <span className="absolute -translate-y-0.5 font-mono text-sm font-black tracking-tight drop-shadow-[0_0_8px_currentColor]">
+                          #{tr.rank}
+                        </span>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Game Accounts (compact list with bare mini game logo & quick copy) */}
+          <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
+                Akun Game
+                <span className="ml-1.5 font-mono text-[11px] font-normal text-[#636A75]">
+                  ({gameAccounts.length})
+                </span>
+              </h2>
+              <div className="flex items-center gap-3">
+                {gameAccounts.length > 3 ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllGameAccounts((v) => !v)}
+                    className="text-[11px] font-medium text-[#9A9FA8] transition-colors hover:text-[#F4F6F8]"
+                  >
+                    {showAllGameAccounts
+                      ? "Tampilkan lebih sedikit"
+                      : `Lihat semua (${gameAccounts.length})`}
+                  </button>
+                ) : null}
                 {isMe ? (
                   <button
                     type="button"
-                    onClick={() => setTab("settings")}
-                    className="text-[11px] text-[#9A9FA8] hover:text-white"
+                    onClick={() => {
+                      setEditTab("games");
+                      setShowEditProfile(true);
+                    }}
+                    className="text-[11px] font-medium text-[#9A9FA8] transition-colors hover:text-[#F4F6F8]"
                   >
                     Kelola
                   </button>
                 ) : null}
               </div>
-              {gameAccounts.length === 0 ? (
-                <div className="space-y-2.5">
-                  <p className="text-xs text-[#636A75]">Belum ada akun game yang disimpan.</p>
-                  {isMe ? (
-                    <button
-                      type="button"
-                      onClick={() => setTab("settings")}
-                      className="btn-secondary px-3 py-1 text-[11px]"
-                    >
-                      Tambah Akun Game
-                    </button>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.06] bg-white/[0.02]">
-                  {gameAccounts.map((acc) => (
+            </div>
+            {gameAccounts.length === 0 ? (
+              <div className="space-y-2.5">
+                <p className="text-xs text-[#636A75]">Belum ada akun game yang disimpan.</p>
+                {isMe ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditTab("games");
+                      setShowEditProfile(true);
+                    }}
+                    className="btn-secondary px-3 py-1 text-[11px]"
+                  >
+                    Tambah Akun Game
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {(showAllGameAccounts ? gameAccounts : gameAccounts.slice(0, 3)).map((acc) => {
+                  const gName = acc.game_name || gameMap.get(acc.game_id) || `Game #${acc.game_id}`;
+                  const gTheme = getGameTheme(gName);
+                  const ignText = acc.server_id ? `${acc.in_game_id} (${acc.server_id})` : acc.in_game_id;
+                  return (
                     <div
                       key={acc.id}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-white/[0.02] px-3 py-2 transition-colors hover:border-white/[0.15]"
                     >
-                      <span className="font-medium text-[#F4F6F8]">
-                        {acc.game_name || `Game #${acc.game_id}`}
-                      </span>
-                      <span className="font-mono text-[#CBD2DC]">
-                        {acc.in_game_id}
-                        {acc.server_id ? ` (${acc.server_id})` : ""}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          </div>
-
-          {history?.hosted_tournaments?.length ? (
-            <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
-                Turnamen yang Diselenggarakan ({history.hosted_tournaments.length})
-              </h2>
-              <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.06] bg-white/[0.02]">
-                {history.hosted_tournaments.map((t) => (
-                  <Link
-                    key={t.tournament_id}
-                    href={`/tournaments/${t.tournament_id}`}
-                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs transition-colors hover:bg-white/[0.03]"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate font-medium text-[#F4F6F8]">{t.tournament_name}</div>
-                      <div className="mt-0.5 text-[11px] text-[#636A75]">
-                        {formatTournamentFormat(t.format)} · {t.participants} peserta
-                        {t.start_at ? ` · mulai ${formatShortDate(t.start_at)}` : ""}
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {gTheme.logoSrc ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={gTheme.logoSrc}
+                            alt=""
+                            loading="lazy"
+                            className={`h-5 w-5 shrink-0 ${
+                              gTheme.fullBleedLogo
+                                ? "rounded-[5px] object-cover"
+                                : "object-contain"
+                            } ${gTheme.invertLogo ? "game-logo-invert" : ""}`}
+                          />
+                        ) : (
+                          <span className={`font-mono text-[10px] font-semibold ${gTheme.textClass}`}>
+                            {gTheme.monogram.slice(0, 2)}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-medium text-[#F4F6F8]">
+                            {gName}
+                          </div>
+                          <div className="truncate font-mono text-[11px] text-[#9A9FA8]">
+                            {ignText}
+                          </div>
+                        </div>
                       </div>
+                      <button
+                        type="button"
+                        title={`Salin IGN ${gName}`}
+                        aria-label={`Salin IGN ${gName}`}
+                        onClick={() => {
+                          if (typeof navigator !== "undefined" && navigator.clipboard) {
+                            void navigator.clipboard.writeText(ignText).then(() => {
+                              setMessage(`IGN ${gName} disalin.`);
+                            });
+                          }
+                        }}
+                        className="shrink-0 rounded-md p-1.5 text-[#636A75] transition-colors hover:bg-white/[0.08] hover:text-[#F4F6F8]"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                    <StatusBadge status={t.status} />
-                  </Link>
-                ))}
-              </div>
-            </section>
-          ) : null}
-
-          <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
-              Riwayat Turnamen ({history?.tournaments.length ?? 0})
-            </h2>
-            {!history || history.tournaments.length === 0 ? (
-              <p className="text-xs text-[#636A75]">Belum ada riwayat turnamen.</p>
-            ) : (
-              <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.06] bg-white/[0.02]">
-                {history.tournaments.map((t, idx) => (
-                  <Link
-                    key={`${t.tournament_id}-${t.team_id ?? "solo"}-${idx}`}
-                    href={`/tournaments/${t.tournament_id}`}
-                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs transition-colors hover:bg-white/[0.03]"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate font-medium text-[#F4F6F8]">{t.tournament_name}</div>
-                      <div className="mt-0.5 text-[11px] text-[#636A75]">
-                        {formatTournamentFormat(t.format)} ·{" "}
-                        {t.participation_type === "team" && t.team_name
-                          ? `Tim ${t.team_name}`
-                          : "Individu"}
-                        {t.registered_at ? ` · ${formatShortDate(t.registered_at)}` : ""}
-                      </div>
-                    </div>
-                    <StatusBadge status={t.status} />
-                  </Link>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
+          </div>
+
+          {(() => {
+            const hostedList = history?.hosted_tournaments ?? [];
+            const joinedList = history?.tournaments ?? [];
+            const hasHosted = hostedList.length > 0;
+            const activeSub = hasHosted ? tournamentSubTab : "joined";
+            return (
+              <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
+                    Riwayat Turnamen
+                  </h2>
+                  {hasHosted ? (
+                    <div className="flex items-center gap-1.5">
+                      {(
+                        [
+                          { key: "joined", label: "Diikuti", count: joinedList.length },
+                          { key: "hosted", label: "Diselenggarakan", count: hostedList.length },
+                        ] as const
+                      ).map((item) => {
+                        const active = activeSub === item.key;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setTournamentSubTab(item.key)}
+                            className={`rounded-full border px-3 py-1 text-[11px] font-medium transition-colors ${
+                              active
+                                ? "border-white/[0.2] bg-white/[0.1] text-[#F4F6F8]"
+                                : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:border-white/[0.14] hover:text-[#F4F6F8]"
+                            }`}
+                          >
+                            {item.label} ({item.count})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <span className="font-mono text-[11px] text-[#636A75]">
+                      ({joinedList.length})
+                    </span>
+                  )}
+                </div>
+
+                {activeSub === "hosted" ? (
+                  <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.06] bg-white/[0.02]">
+                    {hostedList.map((t) => (
+                      <Link
+                        key={t.tournament_id}
+                        href={`/tournaments/${t.tournament_id}`}
+                        className="group flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs transition-colors hover:bg-white/[0.03]"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <GameBadge
+                            name={t.game_id != null ? gameMap.get(t.game_id) : undefined}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <div className="truncate font-medium text-[#F4F6F8] group-hover:text-white">
+                              {t.tournament_name}
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-[#636A75]">
+                              {formatTournamentFormat(t.format)} · {t.participants} peserta
+                              {t.start_at ? ` · mulai ${formatShortDate(t.start_at)}` : ""}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-3">
+                          <StatusBadge status={t.status} />
+                          <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                ) : joinedList.length === 0 ? (
+                  <p className="text-xs text-[#636A75]">Belum ada riwayat turnamen yang diikuti.</p>
+                ) : (
+                  <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.06] bg-white/[0.02]">
+                    {joinedList.map((t, idx) => (
+                      <Link
+                        key={`${t.tournament_id}-${t.team_id ?? "solo"}-${idx}`}
+                        href={`/tournaments/${t.tournament_id}`}
+                        className="group flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs transition-colors hover:bg-white/[0.03]"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <GameBadge name={gameMap.get(t.game_id)} size="sm" />
+                          <div className="min-w-0">
+                            <div className="truncate font-medium text-[#F4F6F8] group-hover:text-white">
+                              {t.tournament_name}
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-[#636A75]">
+                              {formatTournamentFormat(t.format)} ·{" "}
+                              {t.participation_type === "team" && t.team_name
+                                ? `Tim ${t.team_name}`
+                                : "Individu"}
+                              {t.registered_at ? ` · ${formatShortDate(t.registered_at)}` : ""}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-3">
+                          <StatusBadge status={t.status} />
+                          <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          })()}
         </div>
       ) : null}
 
-      {/* TAB: PERTANDINGAN */}
-      {tab === "matches" ? (
-        <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025]">
-          {!history || history.matches.length === 0 ? (
-            <p className="p-8 text-center text-xs text-[#636A75]">Belum ada riwayat pertandingan.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs tabular-nums">
-                <thead className="border-b border-white/[0.06] bg-white/[0.02] text-[11px] font-medium text-[#636A75]">
-                  <tr>
-                    <th className="px-5 py-3">Turnamen</th>
-                    <th className="px-4 py-3">Ronde</th>
-                    <th className="px-4 py-3">Hasil</th>
-                    <th className="px-5 py-3 text-right">Skor / BR</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/[0.05]">
-                  {history.matches.map((m, idx) => (
-                    <tr
+      {/* TAB: PERTANDINGAN (Esports Match History Feed) */}
+      {tab === "matches" ? (() => {
+        const allMatches = [...(history?.matches ?? [])].sort(
+          (a, b) =>
+            b.tournament_id - a.tournament_id ||
+            b.round_number - a.round_number ||
+            b.match_id - a.match_id
+        );
+        const tGameMap = new Map<number, string>();
+        for (const t of history?.tournaments ?? []) {
+          const gName = gameMap.get(t.game_id);
+          if (gName) tGameMap.set(t.tournament_id, gName);
+        }
+        for (const t of history?.hosted_tournaments ?? []) {
+          if (t.game_id != null) {
+            const gName = gameMap.get(t.game_id);
+            if (gName && !tGameMap.has(t.tournament_id)) tGameMap.set(t.tournament_id, gName);
+          }
+        }
+        const winCount = allMatches.filter((m) => m.outcome === "win").length;
+        const lossCount = allMatches.filter((m) => m.outcome === "loss").length;
+        const drawCount = allMatches.filter((m) => m.outcome === "draw").length;
+        const pendingCount = allMatches.filter((m) => m.outcome === "pending").length;
+        const finishedCount = winCount + lossCount + drawCount;
+        const winRate = finishedCount > 0 ? Math.round((winCount / finishedCount) * 100) : null;
+        const visibleMatches =
+          matchFilter === "all"
+            ? allMatches
+            : allMatches.filter((m) => m.outcome === matchFilter);
+
+        return (
+          <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
+            {allMatches.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { key: "all", label: "Semua", count: allMatches.length },
+                      { key: "win", label: "Menang", count: winCount },
+                      { key: "loss", label: "Kalah", count: lossCount },
+                      { key: "pending", label: "Menunggu", count: pendingCount },
+                    ] as const
+                  ).map((item) => {
+                    const active = matchFilter === item.key;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setMatchFilter(item.key)}
+                        className={`rounded-full border px-3 py-1 text-[11px] font-medium transition-colors ${
+                          active
+                            ? "border-white/[0.2] bg-white/[0.1] text-[#F4F6F8]"
+                            : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:border-white/[0.14] hover:text-[#F4F6F8]"
+                        }`}
+                      >
+                        {item.label} ({item.count})
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-[#9A9FA8]">
+                  <span className="text-[#34D399]">{winCount}M</span>
+                  <span className="text-[#636A75]">·</span>
+                  <span className="text-[#FF858F]">{lossCount}K</span>
+                  {winRate != null ? (
+                    <>
+                      <span className="text-[#636A75]">·</span>
+                      <span className="text-[#F4F6F8]">{winRate}% WR</span>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
+            {allMatches.length === 0 ? (
+              <p className="py-8 text-center text-xs text-[#636A75]">
+                Belum ada riwayat pertandingan.
+              </p>
+            ) : visibleMatches.length === 0 ? (
+              <p className="py-8 text-center text-xs text-[#636A75]">
+                Tidak ada pertandingan dengan filter ini.
+              </p>
+            ) : (
+              <div className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.06] bg-white/[0.02]">
+                {visibleMatches.map((m, idx) => {
+                  const accentBar =
+                    m.outcome === "win"
+                      ? "border-l-[#34D399]"
+                      : m.outcome === "loss"
+                        ? "border-l-[#FF4655]"
+                        : m.outcome === "draw"
+                          ? "border-l-[#FBBF24]"
+                          : "border-l-transparent";
+                  const scoreText =
+                    m.placement != null
+                      ? `#${m.placement} · ${m.kills ?? 0}K · ${m.points ?? 0}pt`
+                      : m.score_p1 != null && m.score_p2 != null
+                        ? `${m.score_p1} : ${m.score_p2}`
+                        : null;
+                  return (
+                    <Link
                       key={`${m.match_id}-${m.participation_type}-${idx}`}
-                      className="transition-colors hover:bg-white/[0.025]"
+                      href={`/tournaments/${m.tournament_id}`}
+                      className={`group flex flex-wrap items-center justify-between gap-3 border-l-2 px-4 py-3 text-xs transition-colors hover:bg-white/[0.03] ${accentBar}`}
                     >
-                      <td className="px-5 py-3 font-medium text-[#F4F6F8]">
-                        <Link href={`/tournaments/${m.tournament_id}`} className="hover:underline">
-                          {m.tournament_name || `Turnamen #${m.tournament_id}`}
-                        </Link>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-[#9A9FA8]">
-                        R{m.round_number} M{m.match_number}
-                      </td>
-                      <td className="px-4 py-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <GameBadge name={tGameMap.get(m.tournament_id)} size="sm" />
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-[#F4F6F8] group-hover:text-white">
+                            {m.tournament_name || `Turnamen #${m.tournament_id}`}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#636A75]">
+                            <span className="font-mono">
+                              Ronde {m.round_number} · Match {m.match_number}
+                            </span>
+                            <span>·</span>
+                            <span>
+                              {m.participation_type === "team" && m.team_name
+                                ? `Tim ${m.team_name}`
+                                : "Individu"}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-3">
+                        {scoreText ? (
+                          <span className="font-mono text-xs font-semibold tabular-nums text-[#F4F6F8]">
+                            {scoreText}
+                          </span>
+                        ) : (
+                          <span className="font-mono text-xs text-[#636A75]">—</span>
+                        )}
                         <span
-                          className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                          className={`inline-flex min-w-[68px] justify-center rounded-full border px-2.5 py-0.5 text-[10px] font-medium ${
                             OUTCOME_STYLE[m.outcome] || OUTCOME_STYLE.played
                           }`}
                         >
                           {OUTCOME_LABEL[m.outcome] ?? m.outcome}
                         </span>
-                      </td>
-                      <td className="px-5 py-3 text-right font-mono text-[#CBD2DC]">
-                        {m.placement != null
-                          ? `#${m.placement} · ${m.kills ?? 0}K · ${m.points ?? 0}pt`
-                          : m.score_p1 != null && m.score_p2 != null
-                            ? `${m.score_p1} - ${m.score_p2}`
-                            : "-"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      ) : null}
+                        <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        );
+      })() : null}
 
-      {/* TAB: PENGATURAN (Owner Only) */}
-      {tab === "settings" && isMe ? (
-        <div className="space-y-5">
-          <form
-            onSubmit={handleUpdateProfile}
-            className="space-y-4 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5"
+      {/* EDIT PROFIL MODAL (Owner Only — Tabbed X/Discord-style) */}
+      {showEditProfile && isMe ? (
+        <ModalPortal onClose={() => setShowEditProfile(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit Profil"
+            className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setShowEditProfile(false);
+            }}
           >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
-                Informasi Profil
-              </h2>
-              {profile.avatar_url ? (
+            <div className="card-elevated relative flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden !p-0">
+              {/* Header */}
+              <div className="flex shrink-0 items-center justify-between px-5 pt-4 pb-3">
+                <h2 className="text-base font-semibold tracking-tight text-[#F4F6F8]">
+                  Edit Profil
+                </h2>
                 <button
                   type="button"
-                  disabled={uploadingAvatar}
-                  onClick={() => void handleRemoveAvatar()}
-                  className="text-[11px] text-[#FF858F] transition-colors hover:text-[#FFB3BA] disabled:opacity-50"
+                  aria-label="Tutup edit profil"
+                  onClick={() => setShowEditProfile(false)}
+                  className="rounded-full p-1.5 text-[#9A9FA8] transition-colors hover:bg-white/[0.08] hover:text-white"
                 >
-                  Hapus foto profil
+                  <X className="h-4 w-4" />
                 </button>
-              ) : null}
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block space-y-1.5">
-                <span className="text-[11px] font-medium text-[#9A9FA8]">Nama Tampilan</span>
-                <input
-                  type="text"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Nama tampilan"
-                  className="input-field text-xs"
-                />
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-[11px] font-medium text-[#9A9FA8]">Game Favorit</span>
-                <select
-                  value={favoriteGameId}
-                  onChange={(e) => setFavoriteGameId(e.target.value)}
-                  className="input-field text-xs"
-                >
-                  <option value="">Tidak dipilih</option>
-                  {games.map((g) => (
-                    <option key={g.id} value={String(g.id)}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <label className="block space-y-1.5">
-              <span className="text-[11px] font-medium text-[#9A9FA8]">Bio</span>
-              <textarea
-                rows={3}
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
-                placeholder="Ceritakan singkat tentang kamu..."
-                className="input-field text-xs"
-              />
-            </label>
-            <div className="flex justify-end">
-              <button type="submit" className="btn-primary px-5 py-1.5 text-xs">
-                Simpan Profil
-              </button>
-            </div>
-          </form>
+              </div>
 
-          <form
-            onSubmit={handleSaveGameAccount}
-            className="space-y-4 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5"
-          >
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
-              Tambah / Perbarui Akun Game (IGN)
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <label className="block space-y-1.5">
-                <span className="text-[11px] font-medium text-[#9A9FA8]">Game</span>
-                <select
-                  value={ignGameId}
-                  onChange={(e) => setIgnGameId(e.target.value)}
-                  className="input-field text-xs"
-                >
-                  {games.map((g) => (
-                    <option key={g.id} value={String(g.id)}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-[11px] font-medium text-[#9A9FA8]">IGN / ID Game</span>
-                <input
-                  type="text"
-                  required
-                  minLength={2}
-                  maxLength={60}
-                  value={ignValue}
-                  onChange={(e) => setIgnValue(e.target.value)}
-                  placeholder="Contoh: 882899173"
-                  className="input-field font-mono text-xs"
-                />
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-[11px] font-medium text-[#9A9FA8]">
-                  Server <span className="text-[#636A75]">(opsional)</span>
-                </span>
-                <input
-                  type="text"
-                  maxLength={30}
-                  value={ignServerId}
-                  onChange={(e) => setIgnServerId(e.target.value)}
-                  placeholder="Contoh: 2239"
-                  className="input-field font-mono text-xs"
-                />
-              </label>
-            </div>
-            <div className="flex justify-end">
-              <button type="submit" className="btn-secondary px-4 py-1.5 text-xs">
-                Simpan IGN
-              </button>
-            </div>
-          </form>
+              {/* Underline Mini-Tabs */}
+              <nav className="flex shrink-0 gap-5 border-b border-white/[0.08] px-5">
+                {(
+                  [
+                    { key: "profil", label: "Profil" },
+                    { key: "games", label: `Akun Game (${gameAccounts.length})` },
+                    { key: "security", label: "Keamanan" },
+                  ] as const
+                ).map((item) => {
+                  const active = editTab === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setEditTab(item.key)}
+                      className={`border-b-2 pb-2.5 text-xs font-medium transition-colors ${
+                        active
+                          ? "border-[#F4F6F8] text-[#F4F6F8]"
+                          : "border-transparent text-[#636A75] hover:text-[#CBD2DC]"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </nav>
 
-          <form
-            onSubmit={handleChangePassword}
-            className="space-y-4 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
-                Keamanan & Password
-              </h2>
-              <button
-                type="button"
-                onClick={() => setShowPasswords((v) => !v)}
-                className="inline-flex items-center gap-1.5 text-[11px] text-[#9A9FA8] transition-colors hover:text-white"
-              >
-                {showPasswords ? (
-                  <>
-                    <EyeOff className="h-3.5 w-3.5" />
-                    Sembunyikan
-                  </>
-                ) : (
-                  <>
-                    <Eye className="h-3.5 w-3.5" />
-                    Tampilkan
-                  </>
-                )}
-              </button>
+              {/* Tab Body */}
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+                {editTab === "profil" ? (
+                  <form onSubmit={handleUpdateProfile} className="space-y-5">
+                    {/* Live Mini Banner + Avatar Preview */}
+                    <div className="relative">
+                      <div className="relative h-28 w-full overflow-hidden rounded-xl border border-white/[0.1] bg-[#0B0D14]">
+                        {heroBannerSrc ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={heroBannerSrc}
+                            alt=""
+                            className="h-full w-full object-cover object-[center_24%] opacity-75"
+                          />
+                        ) : (
+                          <div
+                            className="h-full w-full"
+                            style={{
+                              background: `linear-gradient(135deg, ${favGameTheme.accentHex}33, #0B0D14 70%)`,
+                            }}
+                          />
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent" />
+
+                        {/* Banner Action Buttons */}
+                        <div className="absolute right-2.5 top-2.5 flex items-center gap-1.5">
+                          <label
+                            title="Ganti banner profil"
+                            className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-white/25 bg-black/60 px-2.5 text-[11px] font-medium text-white backdrop-blur-md transition-colors hover:bg-black/80 ${
+                              uploadingBanner ? "pointer-events-none opacity-55" : ""
+                            }`}
+                          >
+                            <ImagePlus className="h-3.5 w-3.5" />
+                            <span>{uploadingBanner ? "Mengunggah..." : "Banner"}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="sr-only"
+                              onChange={(e) => {
+                                void handleBannerUpload(e.target.files?.[0] ?? null);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                          {profile.banner_url ? (
+                            <button
+                              type="button"
+                              disabled={uploadingBanner}
+                              onClick={() => void handleRemoveBanner()}
+                              title="Kembalikan ke banner game favorit"
+                              className="inline-flex h-7 items-center rounded-full border border-white/25 bg-black/60 px-2.5 text-[11px] font-medium text-white backdrop-blur-md transition-colors hover:bg-[#FF4655]/80 disabled:opacity-50"
+                            >
+                              Reset
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      {/* Overlapping Avatar Preview */}
+                      <div className="relative -mt-9 ml-4 flex items-end justify-between pr-1">
+                        <div className="relative shrink-0">
+                          {resolveAvatarUrl(profile.avatar_url) && !avatarBroken ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={resolveAvatarUrl(profile.avatar_url)!}
+                              alt={profile.display_name || profile.username}
+                              className="h-[72px] w-[72px] rounded-full border-4 border-[#12151C] bg-[#11141A] object-cover ring-1 ring-white/[0.18]"
+                            />
+                          ) : (
+                            <div className="flex h-[72px] w-[72px] items-center justify-center rounded-full border-4 border-[#12151C] bg-white/[0.1] text-lg font-semibold uppercase text-[#F4F6F8] ring-1 ring-white/[0.18]">
+                              {profile.username.slice(0, 2)}
+                            </div>
+                          )}
+                          <label
+                            title="Ganti foto profil"
+                            aria-label="Ganti foto profil"
+                            className={`absolute bottom-0 right-0 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-white/[0.25] bg-[#161922] text-[#F4F6F8] shadow-md transition-colors hover:bg-[#232836] ${
+                              uploadingAvatar ? "pointer-events-none opacity-60" : ""
+                            }`}
+                          >
+                            <Camera className="h-3 w-3" />
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="sr-only"
+                              onChange={(e) => {
+                                void handleAvatarUpload(e.target.files?.[0] ?? null);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                        </div>
+                        {profile.avatar_url ? (
+                          <button
+                            type="button"
+                            disabled={uploadingAvatar}
+                            onClick={() => void handleRemoveAvatar()}
+                            className="mb-1 text-[11px] font-medium text-[#FF858F] transition-colors hover:text-[#FFB3BA] disabled:opacity-50"
+                          >
+                            Hapus foto
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3.5 sm:grid-cols-2">
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-medium text-[#CBD2DC]">Nama Tampilan</span>
+                        <input
+                          type="text"
+                          maxLength={60}
+                          value={displayName}
+                          onChange={(e) => setDisplayName(e.target.value)}
+                          placeholder="Nama tampilan"
+                          className="input-field h-9 rounded-lg text-xs"
+                        />
+                      </label>
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-medium text-[#CBD2DC]">Game Favorit</span>
+                        <select
+                          value={favoriteGameId}
+                          onChange={(e) => setFavoriteGameId(e.target.value)}
+                          className="input-field h-9 rounded-lg text-xs"
+                        >
+                          <option value="">Tidak dipilih</option>
+                          {games.map((g) => (
+                            <option key={g.id} value={String(g.id)}>
+                              {g.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <label className="block space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-[#CBD2DC]">Bio</span>
+                        <span className="font-mono text-[10px] tabular-nums text-[#636A75]">
+                          {bio.length}/300
+                        </span>
+                      </div>
+                      <textarea
+                        rows={3}
+                        maxLength={300}
+                        value={bio}
+                        onChange={(e) => setBio(e.target.value)}
+                        placeholder="Ceritakan singkat tentang kamu..."
+                        className="input-field rounded-lg text-xs leading-relaxed"
+                      />
+                    </label>
+
+                    <div className="flex items-center justify-end gap-2 border-t border-white/[0.08] pt-4">
+                      <button
+                        type="button"
+                        onClick={() => setShowEditProfile(false)}
+                        className="btn-secondary h-9 rounded-lg px-4 text-xs"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="submit"
+                        className="btn-primary h-9 rounded-lg px-5 text-xs font-semibold"
+                      >
+                        Simpan Profil
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
+
+                {editTab === "games" ? (
+                  <div className="space-y-4">
+                    <form onSubmit={handleSaveGameAccount} className="space-y-3">
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-medium text-[#CBD2DC]">Game</span>
+                        <select
+                          value={ignGameId}
+                          onChange={(e) => setIgnGameId(e.target.value)}
+                          className="input-field h-9 rounded-lg text-xs"
+                        >
+                          {games.map((g) => (
+                            <option key={g.id} value={String(g.id)}>
+                              {g.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="block space-y-1.5">
+                          <span className="text-xs font-medium text-[#CBD2DC]">IGN / ID Game</span>
+                          <input
+                            type="text"
+                            required
+                            minLength={2}
+                            maxLength={60}
+                            value={ignValue}
+                            onChange={(e) => setIgnValue(e.target.value)}
+                            placeholder="Contoh: 882899173"
+                            className="input-field h-9 rounded-lg font-mono text-xs"
+                          />
+                        </label>
+                        <label className="block space-y-1.5">
+                          <span className="text-xs font-medium text-[#CBD2DC]">
+                            Server <span className="text-[#636A75]">(opsional)</span>
+                          </span>
+                          <input
+                            type="text"
+                            maxLength={30}
+                            value={ignServerId}
+                            onChange={(e) => setIgnServerId(e.target.value)}
+                            placeholder="Contoh: 2239"
+                            className="input-field h-9 rounded-lg font-mono text-xs"
+                          />
+                        </label>
+                      </div>
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          className="btn-primary h-9 rounded-lg px-4 text-xs font-semibold"
+                        >
+                          Simpan IGN
+                        </button>
+                      </div>
+                    </form>
+
+                    <div className="space-y-2 border-t border-white/[0.08] pt-4">
+                      <div className="text-[11px] font-medium text-[#9A9FA8]">
+                        Akun Tersimpan ({gameAccounts.length})
+                      </div>
+                      {gameAccounts.length === 0 ? (
+                        <p className="rounded-lg border border-dashed border-white/[0.1] py-6 text-center text-xs text-[#636A75]">
+                          Belum ada akun game tersimpan.
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {gameAccounts.map((acc) => {
+                            const gName =
+                              acc.game_name || gameMap.get(acc.game_id) || `Game #${acc.game_id}`;
+                            const gTheme = getGameTheme(gName);
+                            const ignText = acc.server_id
+                              ? `${acc.in_game_id} (${acc.server_id})`
+                              : acc.in_game_id;
+                            return (
+                              <div
+                                key={acc.id}
+                                className="flex items-center justify-between gap-2.5 rounded-lg border border-white/[0.07] bg-white/[0.025] px-3 py-2 text-xs"
+                              >
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                  {gTheme.logoSrc ? (
+                                    /* eslint-disable-next-line @next/next/no-img-element */
+                                    <img
+                                      src={gTheme.logoSrc}
+                                      alt=""
+                                      className={`h-5 w-5 shrink-0 ${
+                                        gTheme.fullBleedLogo
+                                          ? "rounded-[4px] object-cover"
+                                          : "object-contain"
+                                      } ${gTheme.invertLogo ? "game-logo-invert" : ""}`}
+                                    />
+                                  ) : null}
+                                  <div className="min-w-0">
+                                    <div className="truncate font-medium text-[#F4F6F8]">
+                                      {gName}
+                                    </div>
+                                    <div className="truncate font-mono text-[11px] text-[#9A9FA8]">
+                                      {ignText}
+                                    </div>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  title={`Hapus akun ${gName}`}
+                                  aria-label={`Hapus akun ${gName}`}
+                                  onClick={() => void handleDeleteGameAccount(acc.game_id, gName)}
+                                  className="shrink-0 rounded-md p-1.5 text-[#636A75] transition-colors hover:bg-[#FF4655]/10 hover:text-[#FF858F]"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : null}
+
+                {editTab === "security" ? (
+                  <form onSubmit={handleChangePassword} className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs text-[#9A9FA8]">
+                        Gunakan minimal 8 karakter dengan kombinasi huruf besar, kecil, dan angka.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setShowPasswords((v) => !v)}
+                        className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-[#CBD2DC] transition-colors hover:text-[#F4F6F8]"
+                      >
+                        {showPasswords ? (
+                          <>
+                            <EyeOff className="h-3.5 w-3.5" />
+                            Sembunyikan
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="h-3.5 w-3.5" />
+                            Tampilkan
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-medium text-[#CBD2DC]">Password Saat Ini</span>
+                      <input
+                        type={showPasswords ? "text" : "password"}
+                        required
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        className="input-field h-9 rounded-lg text-xs"
+                      />
+                    </label>
+                    <div className="grid gap-3.5 sm:grid-cols-2">
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-medium text-[#CBD2DC]">Password Baru</span>
+                        <input
+                          type={showPasswords ? "text" : "password"}
+                          required
+                          minLength={8}
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="Min 8 karakter"
+                          className="input-field h-9 rounded-lg text-xs"
+                        />
+                      </label>
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-medium text-[#CBD2DC]">
+                          Konfirmasi Password
+                        </span>
+                        <input
+                          type={showPasswords ? "text" : "password"}
+                          required
+                          minLength={8}
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          className="input-field h-9 rounded-lg text-xs"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex items-center justify-end gap-2 border-t border-white/[0.08] pt-4">
+                      <button
+                        type="button"
+                        onClick={() => setShowEditProfile(false)}
+                        className="btn-secondary h-9 rounded-lg px-4 text-xs"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="submit"
+                        className="btn-primary h-9 rounded-lg px-5 text-xs font-semibold"
+                      >
+                        Perbarui Password
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
+              </div>
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <label className="block space-y-1.5">
-                <span className="text-[11px] font-medium text-[#9A9FA8]">Password Saat Ini</span>
-                <input
-                  type={showPasswords ? "text" : "password"}
-                  required
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="input-field text-xs"
-                />
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-[11px] font-medium text-[#9A9FA8]">Password Baru</span>
-                <input
-                  type={showPasswords ? "text" : "password"}
-                  required
-                  minLength={8}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Min 8 karakter"
-                  className="input-field text-xs"
-                />
-              </label>
-              <label className="block space-y-1.5">
-                <span className="text-[11px] font-medium text-[#9A9FA8]">Konfirmasi Password</span>
-                <input
-                  type={showPasswords ? "text" : "password"}
-                  required
-                  minLength={8}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="input-field text-xs"
-                />
-              </label>
-            </div>
-            <div className="flex justify-end">
-              <button type="submit" className="btn-secondary px-4 py-1.5 text-xs">
-                Perbarui Password
-              </button>
-            </div>
-          </form>
-        </div>
+          </div>
+        </ModalPortal>
       ) : null}
     </div>
   );

@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, Plus, Search, Users, X } from "lucide-react";
+import { ArrowRight, ChevronDown, Gamepad2, Plus, Search, Users, X } from "lucide-react";
 import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { getGameTheme } from "@/lib/format";
 import type { GameOut, TeamOut } from "@/lib/types";
 import { ModalPortal } from "@/components/ModalPortal";
 import { Toast } from "@/components/Toast";
@@ -153,36 +154,49 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
           </div>
         ) : null}
 
-        <div className="grid gap-2.5 sm:grid-cols-3">
-          <div className="relative sm:col-span-2">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9A9FA8]"
+              aria-hidden="true"
+            />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Cari nama atau tag tim..."
               aria-label="Cari tim"
-              className="input-field pl-9 pr-8 text-xs"
+              className="input-field h-10 rounded-xl pl-10 pr-9 text-xs"
             />
             {query ? (
               <button
                 type="button"
                 aria-label="Hapus pencarian"
                 onClick={() => setQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             ) : null}
           </div>
-          <select
-            value={gameFilter}
-            onChange={(e) => setGameFilter(e.target.value)}
-            aria-label="Filter game"
-            className="input-field text-xs"
-          >
-            <option value="all">Semua Game</option>
-            {teamGames.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-          </select>
+          <div className="relative shrink-0">
+            <Gamepad2
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#CBD2DC]"
+              aria-hidden="true"
+            />
+            <select
+              value={gameFilter}
+              onChange={(e) => setGameFilter(e.target.value)}
+              aria-label="Filter game"
+              className="input-field h-10 w-full cursor-pointer appearance-none rounded-xl pl-9 pr-9 text-xs font-medium sm:w-48"
+            >
+              <option value="all">Semua Game</option>
+              {teamGames.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
+              aria-hidden="true"
+            />
+          </div>
         </div>
       </div>
 
@@ -248,14 +262,16 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {teams.map((t) => {
             const full = t.member_count >= t.max_roster;
+            const gName = gameName(t.game_id);
+            const gameTheme = getGameTheme(gName);
             return (
               <button
                 type="button"
                 key={t.id}
                 onClick={() => setOpen({ id: t.id })}
-                className="group flex items-center gap-3.5 rounded-xl border border-white/[0.08] bg-white/[0.025] p-3.5 text-left transition-colors hover:border-white/[0.18] hover:bg-white/[0.045]"
+                className="group flex items-center gap-3.5 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3.5 text-left transition-colors hover:border-white/[0.18] hover:bg-white/[0.045]"
               >
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white/[0.07] font-mono text-[11px] font-bold uppercase text-[#F4F6F8] transition-colors group-hover:bg-white/[0.11]">
+                <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.07] font-mono text-xs font-bold uppercase text-[#F4F6F8] transition-colors group-hover:bg-white/[0.11]">
                   {t.logo_url ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
@@ -268,15 +284,45 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
                     t.tag
                   )}
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-[#F4F6F8]">{t.name}</span>
-                  <span className="block truncate text-xs text-[#9A9FA8]">{gameName(t.game_id)}</span>
-                  <span className={`text-[11px] ${full ? "text-[#9A9FA8]" : "text-[#34D399]"}`}>
-                    {t.member_count}/{t.max_roster} · {full ? "Penuh" : "Buka rekrutmen"}
+                <span className="min-w-0 flex-1 space-y-1">
+                  <span className="block truncate text-sm font-semibold leading-tight text-[#F4F6F8]">
+                    {t.name}
+                  </span>
+                  <span className="flex items-center gap-1.5 text-xs text-[#9A9FA8]">
+                    {gameTheme.logoSrc ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={gameTheme.logoSrc}
+                        alt=""
+                        loading="lazy"
+                        className={`h-4 w-4 shrink-0 ${
+                          gameTheme.fullBleedLogo
+                            ? "rounded-[4px] object-cover"
+                            : "object-contain"
+                        } ${gameTheme.invertLogo ? "game-logo-invert" : ""}`}
+                      />
+                    ) : null}
+                    <span className="truncate">{gName}</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 text-[11px] font-medium">
+                    <Users className="h-3.5 w-3.5 shrink-0 text-[#9A9FA8]" aria-hidden="true" />
+                    <span className="tabular-nums text-[#9A9FA8]">
+                      {t.member_count}/{t.max_roster}
+                    </span>
+                    <span className="text-[#636A75]">·</span>
+                    <span className={full ? "text-[#9A9FA8]" : "text-[#34D399]"}>
+                      {full ? "Penuh" : "Buka rekrutmen"}
+                    </span>
                   </span>
                 </span>
-                {t.pending_count > 0 ? <span className="badge" aria-label={`${t.pending_count} permintaan gabung`}>{t.pending_count}</span> : null}
-                <ArrowRight className="h-4 w-4 shrink-0 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
+                {t.pending_count > 0 ? (
+                  <span className="badge" aria-label={`${t.pending_count} permintaan gabung`}>
+                    {t.pending_count}
+                  </span>
+                ) : null}
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/[0.1] bg-white/[0.04] text-[#9A9FA8] transition-colors group-hover:border-white/[0.2] group-hover:bg-white/[0.09] group-hover:text-[#F4F6F8]">
+                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                </span>
               </button>
             );
           })}

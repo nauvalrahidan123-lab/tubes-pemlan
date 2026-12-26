@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Camera, Flag, Heart, ImagePlus, MessageCircle, MessageSquare, MoreHorizontal, Pencil, Search, Share2, Trash2, Trophy, User, Users, X } from "lucide-react";
+import { Camera, ChevronDown, Flag, Gamepad2, Heart, ImagePlus, MessageCircle, MessageSquare, MoreHorizontal, Pencil, Search, Share2, Trash2, Trophy, User, Users, X } from "lucide-react";
 import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { ConfirmDialog, type Confirmation } from "@/components/ConfirmDialog";
-import { ModalPortal } from "@/components/ModalPortal";
+import { ModalPortal } from "@/components/ModalPortal"
 import { SocialVideoPlayer } from "@/components/SocialVideoPlayer";
 import { Toast } from "@/components/Toast";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -775,38 +775,51 @@ export default function SocialFeedPage() {
       <div className="space-y-2.5">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]" />
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9A9FA8]"
+              aria-hidden="true"
+            />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari postingan atau username pemain..."
-              className="input-field pl-9 pr-8 text-xs"
+              className="input-field h-10 rounded-xl pl-10 pr-9 text-xs"
             />
             {searchQuery ? (
               <button
                 type="button"
                 aria-label="Hapus pencarian"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             ) : null}
           </div>
-          <select
-            aria-label="Filter game"
-            value={gameFilter}
-            onChange={(e) => setGameFilter(e.target.value)}
-            className="input-field text-xs sm:w-56"
-          >
-            <option value="all">Semua Game</option>
-            {games.map((g) => (
-              <option key={g.id} value={String(g.id)}>
-                {g.name}
-              </option>
-            ))}
-          </select>
+          <div className="relative shrink-0">
+            <Gamepad2
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#CBD2DC]"
+              aria-hidden="true"
+            />
+            <select
+              aria-label="Filter game"
+              value={gameFilter}
+              onChange={(e) => setGameFilter(e.target.value)}
+              className="input-field h-10 w-full cursor-pointer appearance-none rounded-xl pl-9 pr-9 text-xs font-medium sm:w-48"
+            >
+              <option value="all">Semua Game</option>
+              {games.map((g) => (
+                <option key={g.id} value={String(g.id)}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
+              aria-hidden="true"
+            />
+          </div>
         </div>
         {userMatches.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -831,60 +844,60 @@ export default function SocialFeedPage() {
 
       {reportTarget ? (
         <ModalPortal onClose={() => setReportTarget(null)}>
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Laporkan konten"
-          className="fixed inset-0 z-[95] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setReportTarget(null);
-          }}
-        >
-          <form
-            onSubmit={handleSubmitReport}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-white/[0.12] bg-[#12151C]/98 p-5 shadow-2xl"
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Laporkan konten"
+            className="fixed inset-0 z-[95] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setReportTarget(null);
+            }}
           >
-            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
-              <h2 className="text-sm font-semibold text-[#F4F6F8]">
-                Laporkan {reportTarget.type === "post" ? "Postingan" : "Komentar"} #{reportTarget.id}
-              </h2>
-              <button
-                type="button"
-                aria-label="Tutup"
-                onClick={() => setReportTarget(null)}
-                className="rounded-lg p-1 text-[#9A9FA8] hover:bg-white/[0.08] hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <label className="block space-y-1.5">
-              <span className="text-[11px] font-medium text-[#9A9FA8]">Alasan laporan</span>
-              <textarea
-                rows={3}
-                required
-                autoFocus
-                minLength={5}
-                maxLength={300}
-                value={reportReason}
-                onChange={(e) => setReportReason(e.target.value)}
-                placeholder="Jelaskan alasan laporan (5-300 karakter)..."
-                className="input-field text-xs"
-              />
-            </label>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setReportTarget(null)}
-                className="btn-secondary px-3.5 py-1.5 text-xs"
-              >
-                Batal
-              </button>
-              <button type="submit" className="btn-crimson px-4 py-1.5 text-xs">
-                Kirim Laporan
-              </button>
-            </div>
-          </form>
-        </div>
+            <form
+              onSubmit={handleSubmitReport}
+              className="w-full max-w-md space-y-4 rounded-2xl border border-white/[0.12] bg-[#12151C]/98 p-5 shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+                <h2 className="text-sm font-semibold text-[#F4F6F8]">
+                  Laporkan {reportTarget.type === "post" ? "Postingan" : "Komentar"} #{reportTarget.id}
+                </h2>
+                <button
+                  type="button"
+                  aria-label="Tutup"
+                  onClick={() => setReportTarget(null)}
+                  className="rounded-lg p-1 text-[#9A9FA8] hover:bg-white/[0.08] hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <label className="block space-y-1.5">
+                <span className="text-[11px] font-medium text-[#9A9FA8]">Alasan laporan</span>
+                <textarea
+                  rows={3}
+                  required
+                  autoFocus
+                  minLength={5}
+                  maxLength={300}
+                  value={reportReason}
+                  onChange={(e) => setReportReason(e.target.value)}
+                  placeholder="Jelaskan alasan laporan (5-300 karakter)..."
+                  className="input-field text-xs"
+                />
+              </label>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReportTarget(null)}
+                  className="btn-secondary px-3.5 py-1.5 text-xs"
+                >
+                  Batal
+                </button>
+                <button type="submit" className="btn-crimson px-4 py-1.5 text-xs">
+                  Kirim Laporan
+                </button>
+              </div>
+            </form>
+          </div>
         </ModalPortal>
       ) : null}
 
@@ -937,373 +950,373 @@ export default function SocialFeedPage() {
       {/* Create Post Modal Popup */}
       {user && showComposerModal ? (
         <ModalPortal onClose={() => setShowComposerModal(false)}>
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Buat Postingan"
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setShowComposerModal(false);
-          }}
-        >
-          <form
-            onSubmit={handleCreatePost}
-            className="relative flex max-h-[86vh] w-full max-w-xl flex-col overflow-visible rounded-2xl border border-white/[0.12] bg-[#12151C]/95 shadow-2xl backdrop-blur-xl"
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Buat Postingan"
+            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setShowComposerModal(false);
+            }}
           >
-            <div className="relative flex shrink-0 items-center justify-center border-b border-white/[0.08] px-6 py-4">
-              <h2 className="text-lg font-semibold text-[#F4F6F8]">Buat Postingan</h2>
-              <button
-                type="button"
-                onClick={() => setShowComposerModal(false)}
-                aria-label="Tutup popup postingan"
-                className="absolute right-4 rounded-full bg-white/[0.06] p-2 text-[#9A9FA8] transition-colors hover:bg-white/[0.12] hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-3 px-6 pt-4 pb-2">
-              <UserAvatar username={user.username} avatarUrl={user.avatar_url} size="lg" />
-              <div>
-                <div className="text-sm font-semibold text-[#F4F6F8]">@{user.username}</div>
-                <select
-                  aria-label="Pilih game postingan"
-                  value={postGameId}
-                  onChange={(e) => setPostGameId(e.target.value)}
-                  className="mt-1 rounded-md border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 text-xs text-[#CBD2DC] focus:border-white/[0.22] focus:outline-none"
+            <form
+              onSubmit={handleCreatePost}
+              className="relative flex max-h-[86vh] w-full max-w-xl flex-col overflow-visible rounded-2xl border border-white/[0.12] bg-[#12151C]/95 shadow-2xl backdrop-blur-xl"
+            >
+              <div className="relative flex shrink-0 items-center justify-center border-b border-white/[0.08] px-6 py-4">
+                <h2 className="text-lg font-semibold text-[#F4F6F8]">Buat Postingan</h2>
+                <button
+                  type="button"
+                  onClick={() => setShowComposerModal(false)}
+                  aria-label="Tutup popup postingan"
+                  className="absolute right-4 rounded-full bg-white/[0.06] p-2 text-[#9A9FA8] transition-colors hover:bg-white/[0.12] hover:text-white"
                 >
-                  <option value="" className="bg-[#12151C]">Umum</option>
-                  {games.map((g) => (
-                    <option key={g.id} value={String(g.id)} className="bg-[#12151C]">
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-            </div>
 
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-2">
-              <div className="relative">
-                <textarea
-                  ref={textareaRef}
-                  required
-                  autoFocus
-                  rows={selectedImage ? 2 : 5}
-                  value={content}
-                  onChange={(e) => handleContentChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
-                  onPaste={(e) => {
-                    const items = Array.from(e.clipboardData?.items ?? []);
-                    const imgItem = items.find((item) => item.type.startsWith("image/"));
-                    const file = imgItem?.getAsFile() ?? null;
-                    if (file) {
-                      e.preventDefault();
-                      handleSelectImage(file);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape" && tagRange) {
-                      e.stopPropagation();
-                      setTagRange(null);
-                      setTagQuery("");
-                      setTagResults(null);
-                    }
-                  }}
-                  placeholder="Apa yang ingin kamu bagikan?"
-                  className="w-full resize-none bg-transparent py-1 text-base leading-relaxed text-[#F4F6F8] placeholder-[#636A75] focus:outline-none"
-                />
-
-                {/* @ Mention Floating Dropdown Directly Under @ Caret */}
-                {tagRange && tagQuery.trim() && tagResults ? (
-                  <div
-                    style={{
-                      top: `${caretPos.top + 28}px`,
-                      left: `${Math.min(caretPos.left, 320)}px`,
-                    }}
-                    className="absolute z-30 max-h-60 w-72 space-y-2 overflow-y-auto rounded-xl border border-white/[0.14] bg-[#161922]/98 p-2 text-xs shadow-2xl backdrop-blur-xl"
+              <div className="flex shrink-0 items-center gap-3 px-6 pt-4 pb-2">
+                <UserAvatar username={user.username} avatarUrl={user.avatar_url} size="lg" />
+                <div>
+                  <div className="text-sm font-semibold text-[#F4F6F8]">@{user.username}</div>
+                  <select
+                    aria-label="Pilih game postingan"
+                    value={postGameId}
+                    onChange={(e) => setPostGameId(e.target.value)}
+                    className="mt-1 rounded-md border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 text-xs text-[#CBD2DC] focus:border-white/[0.22] focus:outline-none"
                   >
-                    {tagResults.users.length > 0 ? (
-                      <div>
-                        <div className="mb-1 px-2 font-mono text-[10px] uppercase text-[#636A75]">Pengguna</div>
-                        <div className="space-y-0.5">
-                          {tagResults.users.map((u) => (
-                            <button
-                              key={`u-${u.user_id}`}
-                              type="button"
-                              onClick={() => addTag({ kind: "user", id: u.user_id, label: u.username })}
-                              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-white/[0.08]"
-                            >
-                              <User className="h-3.5 w-3.5 text-[#60A5FA]" />
-                              <span>@{u.username}</span>
-                            </button>
-                          ))}
+                    <option value="" className="bg-[#12151C]">Umum</option>
+                    {games.map((g) => (
+                      <option key={g.id} value={String(g.id)} className="bg-[#12151C]">
+                        {g.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-2">
+                <div className="relative">
+                  <textarea
+                    ref={textareaRef}
+                    required
+                    autoFocus
+                    rows={selectedImage ? 2 : 5}
+                    value={content}
+                    onChange={(e) => handleContentChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
+                    onPaste={(e) => {
+                      const items = Array.from(e.clipboardData?.items ?? []);
+                      const imgItem = items.find((item) => item.type.startsWith("image/"));
+                      const file = imgItem?.getAsFile() ?? null;
+                      if (file) {
+                        e.preventDefault();
+                        handleSelectImage(file);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && tagRange) {
+                        e.stopPropagation();
+                        setTagRange(null);
+                        setTagQuery("");
+                        setTagResults(null);
+                      }
+                    }}
+                    placeholder="Apa yang ingin kamu bagikan?"
+                    className="w-full resize-none bg-transparent py-1 text-base leading-relaxed text-[#F4F6F8] placeholder-[#636A75] focus:outline-none"
+                  />
+
+                  {/* @ Mention Floating Dropdown Directly Under @ Caret */}
+                  {tagRange && tagQuery.trim() && tagResults ? (
+                    <div
+                      style={{
+                        top: `${caretPos.top + 28}px`,
+                        left: `${Math.min(caretPos.left, 320)}px`,
+                      }}
+                      className="absolute z-30 max-h-60 w-72 space-y-2 overflow-y-auto rounded-xl border border-white/[0.14] bg-[#161922]/98 p-2 text-xs shadow-2xl backdrop-blur-xl"
+                    >
+                      {tagResults.users.length > 0 ? (
+                        <div>
+                          <div className="mb-1 px-2 font-mono text-[10px] uppercase text-[#636A75]">Pengguna</div>
+                          <div className="space-y-0.5">
+                            {tagResults.users.map((u) => (
+                              <button
+                                key={`u-${u.user_id}`}
+                                type="button"
+                                onClick={() => addTag({ kind: "user", id: u.user_id, label: u.username })}
+                                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-white/[0.08]"
+                              >
+                                <User className="h-3.5 w-3.5 text-[#60A5FA]" />
+                                <span>@{u.username}</span>
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                    ) : null}
-                    {tagResults.teams.length > 0 ? (
-                      <div>
-                        <div className="mb-1 px-2 font-mono text-[10px] uppercase text-[#636A75]">Tim</div>
-                        <div className="space-y-0.5">
-                          {tagResults.teams.map((t) => (
-                            <button
-                              key={`t-${t.id}`}
-                              type="button"
-                              onClick={() => addTag({ kind: "team", id: t.id, label: t.name })}
-                              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-white/[0.08]"
-                            >
-                              <Users className="h-3.5 w-3.5 text-[#34D399]" />
-                              <span>{t.name}</span>
-                              <span className="font-mono text-[10px] text-[#636A75]">[{t.tag}]</span>
-                            </button>
-                          ))}
+                      ) : null}
+                      {tagResults.teams.length > 0 ? (
+                        <div>
+                          <div className="mb-1 px-2 font-mono text-[10px] uppercase text-[#636A75]">Tim</div>
+                          <div className="space-y-0.5">
+                            {tagResults.teams.map((t) => (
+                              <button
+                                key={`t-${t.id}`}
+                                type="button"
+                                onClick={() => addTag({ kind: "team", id: t.id, label: t.name })}
+                                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-white/[0.08]"
+                              >
+                                <Users className="h-3.5 w-3.5 text-[#34D399]" />
+                                <span>{t.name}</span>
+                                <span className="font-mono text-[10px] text-[#636A75]">[{t.tag}]</span>
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                    ) : null}
-                    {tagResults.tournaments.length > 0 ? (
-                      <div>
-                        <div className="mb-1 px-2 font-mono text-[10px] uppercase text-[#636A75]">Turnamen</div>
-                        <div className="space-y-0.5">
-                          {tagResults.tournaments.map((t) => (
-                            <button
-                              key={`tr-${t.id}`}
-                              type="button"
-                              onClick={() => addTag({ kind: "tournament", id: t.id, label: t.name })}
-                              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-white/[0.08]"
-                            >
-                              <Trophy className="h-3.5 w-3.5 text-[#FBBF24]" />
-                              <span>{t.name}</span>
-                            </button>
-                          ))}
+                      ) : null}
+                      {tagResults.tournaments.length > 0 ? (
+                        <div>
+                          <div className="mb-1 px-2 font-mono text-[10px] uppercase text-[#636A75]">Turnamen</div>
+                          <div className="space-y-0.5">
+                            {tagResults.tournaments.map((t) => (
+                              <button
+                                key={`tr-${t.id}`}
+                                type="button"
+                                onClick={() => addTag({ kind: "tournament", id: t.id, label: t.name })}
+                                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[#E2E8F0] hover:bg-white/[0.08]"
+                              >
+                                <Trophy className="h-3.5 w-3.5 text-[#FBBF24]" />
+                                <span>{t.name}</span>
+                              </button>
+                            ))}
+                          </div>
                         </div>
+                      ) : null}
+                      {tagResults.users.length === 0 &&
+                        tagResults.teams.length === 0 &&
+                        tagResults.tournaments.length === 0 ? (
+                        <p className="py-1.5 text-center text-[#636A75]">Tidak ada hasil cocok.</p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+
+                {/* Image Preview */}
+                {selectedVideo ? (
+                  <div className="space-y-2">
+                    <div className="relative overflow-hidden rounded-xl border border-white/[0.1] bg-black">
+                      <video
+                        ref={videoPreviewRef}
+                        src={selectedVideo.previewUrl}
+                        controls
+                        playsInline
+                        onTimeUpdate={(e) => {
+                          if (selectedVideo.duration > 60.5) {
+                            const end = selectedVideo.trimStart + 60;
+                            if (e.currentTarget.currentTime >= end) {
+                              e.currentTarget.currentTime = selectedVideo.trimStart;
+                            }
+                          }
+                        }}
+                        className="max-h-64 w-full object-contain"
+                      />
+                      <button
+                        type="button"
+                        onClick={clearSelectedVideo}
+                        aria-label="Hapus video"
+                        className="absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/75 text-white transition-colors hover:bg-black"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                    {selectedVideo.duration > 60.5 ? (
+                      <div className="space-y-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-medium text-[#CBD2DC]">
+                            Pemotongan video 1 Menit
+                          </span>
+                          <span className="font-mono tabular-nums text-[#9A9FA8]">
+                            {formatClipSec(selectedVideo.trimStart)} –{" "}
+                            {formatClipSec(Math.min(selectedVideo.duration, selectedVideo.trimStart + 60))}{" "}
+                            <span className="text-[#636A75]">
+                              (dari {formatClipSec(selectedVideo.duration)})
+                            </span>
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={Math.max(0, Math.floor(selectedVideo.duration - 60))}
+                          step={1}
+                          value={selectedVideo.trimStart}
+                          onChange={(e) => {
+                            const next = Number(e.target.value);
+                            setSelectedVideo((prev) =>
+                              prev ? { ...prev, trimStart: next } : null
+                            );
+                            if (videoPreviewRef.current) {
+                              videoPreviewRef.current.currentTime = next;
+                            }
+                          }}
+                          aria-label="Geser awal potongan 1 menit"
+                          className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-white/15 accent-[#FF4655]"
+                        />
                       </div>
-                    ) : null}
-                    {tagResults.users.length === 0 &&
-                      tagResults.teams.length === 0 &&
-                      tagResults.tournaments.length === 0 ? (
-                      <p className="py-1.5 text-center text-[#636A75]">Tidak ada hasil cocok.</p>
                     ) : null}
                   </div>
-                ) : null}
-              </div>
-
-              {/* Image Preview */}
-              {selectedVideo ? (
-                <div className="space-y-2">
-                  <div className="relative overflow-hidden rounded-xl border border-white/[0.1] bg-black">
-                    <video
-                      ref={videoPreviewRef}
-                      src={selectedVideo.previewUrl}
-                      controls
-                      playsInline
-                      onTimeUpdate={(e) => {
-                        if (selectedVideo.duration > 60.5) {
-                          const end = selectedVideo.trimStart + 60;
-                          if (e.currentTarget.currentTime >= end) {
-                            e.currentTarget.currentTime = selectedVideo.trimStart;
-                          }
-                        }
-                      }}
+                ) : selectedImage ? (
+                  <div className="relative overflow-hidden rounded-xl border border-white/[0.1] bg-white/[0.03]">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={selectedImage.data_base64}
+                      alt="Pratinjau gambar postingan"
                       className="max-h-64 w-full object-contain"
                     />
                     <button
                       type="button"
-                      onClick={clearSelectedVideo}
-                      aria-label="Hapus video"
+                      onClick={() => setSelectedImage(null)}
+                      aria-label="Hapus gambar"
                       className="absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/75 text-white transition-colors hover:bg-black"
                     >
                       <X className="h-4 w-4" />
                     </button>
                   </div>
-                  {selectedVideo.duration > 60.5 ? (
-                    <div className="space-y-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-medium text-[#CBD2DC]">
-                          Pemotongan video 1 Menit
-                        </span>
-                        <span className="font-mono tabular-nums text-[#9A9FA8]">
-                          {formatClipSec(selectedVideo.trimStart)} –{" "}
-                          {formatClipSec(Math.min(selectedVideo.duration, selectedVideo.trimStart + 60))}{" "}
-                          <span className="text-[#636A75]">
-                            (dari {formatClipSec(selectedVideo.duration)})
-                          </span>
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={Math.max(0, Math.floor(selectedVideo.duration - 60))}
-                        step={1}
-                        value={selectedVideo.trimStart}
-                        onChange={(e) => {
-                          const next = Number(e.target.value);
-                          setSelectedVideo((prev) =>
-                            prev ? { ...prev, trimStart: next } : null
-                          );
-                          if (videoPreviewRef.current) {
-                            videoPreviewRef.current.currentTime = next;
-                          }
-                        }}
-                        aria-label="Geser awal potongan 1 menit"
-                        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-white/15 accent-[#FF4655]"
-                      />
-                    </div>
-                  ) : null}
-                </div>
-              ) : selectedImage ? (
-                <div className="relative overflow-hidden rounded-xl border border-white/[0.1] bg-white/[0.03]">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={selectedImage.data_base64}
-                    alt="Pratinjau gambar postingan"
-                    className="max-h-64 w-full object-contain"
-                  />
+                ) : null}
+
+                {/* Selected Tags Preview */}
+                {selectedTags.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedTags.map((tag) => (
+                      <span
+                        key={`${tag.kind}-${tag.id}`}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs ${tag.kind === "user"
+                          ? "border-[#60A5FA]/35 bg-[#60A5FA]/10 text-[#BFDBFE]"
+                          : tag.kind === "team"
+                            ? "border-[#34D399]/35 bg-[#34D399]/10 text-[#A7F3D0]"
+                            : "border-[#FBBF24]/35 bg-[#FBBF24]/10 text-[#FDE68A]"
+                          }`}
+                      >
+                        {tag.kind === "user" ? (
+                          <User className="h-3 w-3" />
+                        ) : tag.kind === "team" ? (
+                          <Users className="h-3 w-3" />
+                        ) : (
+                          <Trophy className="h-3 w-3" />
+                        )}
+                        <span>{tag.kind === "user" ? `@${tag.label}` : tag.label}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeTag(tag)}
+                          aria-label={`Hapus tag ${tag.label}`}
+                          className="ml-0.5 opacity-75 hover:opacity-100"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+
+              </div>
+
+              <div className="flex shrink-0 items-center justify-between gap-2 border-t border-white/[0.08] px-6 py-4">
+                <div className="flex items-center gap-1.5">
+                  <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.04] px-3 text-xs text-[#CBD2DC] transition-colors hover:bg-white/[0.08]">
+                    <ImagePlus className="h-4 w-4 text-[#34D399]" />
+                    <span>{selectedImage || selectedVideo ? "Ganti Media" : "Foto / Video"}</span>
+                    <input
+                      type="file"
+                      accept="image/*,video/mp4,video/webm,video/quicktime"
+                      className="sr-only"
+                      onChange={(e) => {
+                        handleSelectMedia(e.target.files?.[0] ?? null);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
                   <button
                     type="button"
-                    onClick={() => setSelectedImage(null)}
-                    aria-label="Hapus gambar"
-                    className="absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/75 text-white transition-colors hover:bg-black"
+                    onClick={() => void openCamera()}
+                    title="Buka Kamera"
+                    aria-label="Buka Kamera"
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/[0.1] bg-white/[0.04] text-[#FF5E6C] transition-colors hover:bg-white/[0.08]"
                   >
-                    <X className="h-4 w-4" />
+                    <Camera className="h-4 w-4" />
                   </button>
                 </div>
-              ) : null}
-
-              {/* Selected Tags Preview */}
-              {selectedTags.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {selectedTags.map((tag) => (
-                    <span
-                      key={`${tag.kind}-${tag.id}`}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs ${tag.kind === "user"
-                        ? "border-[#60A5FA]/35 bg-[#60A5FA]/10 text-[#BFDBFE]"
-                        : tag.kind === "team"
-                          ? "border-[#34D399]/35 bg-[#34D399]/10 text-[#A7F3D0]"
-                          : "border-[#FBBF24]/35 bg-[#FBBF24]/10 text-[#FDE68A]"
-                        }`}
-                    >
-                      {tag.kind === "user" ? (
-                        <User className="h-3 w-3" />
-                      ) : tag.kind === "team" ? (
-                        <Users className="h-3 w-3" />
-                      ) : (
-                        <Trophy className="h-3 w-3" />
-                      )}
-                      <span>{tag.kind === "user" ? `@${tag.label}` : tag.label}</span>
-                      <button
-                        type="button"
-                        onClick={() => removeTag(tag)}
-                        aria-label={`Hapus tag ${tag.label}`}
-                        className="ml-0.5 opacity-75 hover:opacity-100"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-
-            </div>
-
-            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-white/[0.08] px-6 py-4">
-              <div className="flex items-center gap-1.5">
-                <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.04] px-3 text-xs text-[#CBD2DC] transition-colors hover:bg-white/[0.08]">
-                  <ImagePlus className="h-4 w-4 text-[#34D399]" />
-                  <span>{selectedImage || selectedVideo ? "Ganti Media" : "Foto / Video"}</span>
-                  <input
-                    type="file"
-                    accept="image/*,video/mp4,video/webm,video/quicktime"
-                    className="sr-only"
-                    onChange={(e) => {
-                      handleSelectMedia(e.target.files?.[0] ?? null);
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
                 <button
-                  type="button"
-                  onClick={() => void openCamera()}
-                  title="Buka Kamera"
-                  aria-label="Buka Kamera"
-                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/[0.1] bg-white/[0.04] text-[#FF5E6C] transition-colors hover:bg-white/[0.08]"
+                  type="submit"
+                  disabled={publishing || !content.trim()}
+                  className="btn-primary h-8 px-5 text-xs disabled:opacity-50"
                 >
-                  <Camera className="h-4 w-4" />
+                  {publishing ? (selectedVideo ? "Mengunggah video..." : "Memposting...") : "Publikasikan"}
                 </button>
               </div>
-              <button
-                type="submit"
-                disabled={publishing || !content.trim()}
-                className="btn-primary h-8 px-5 text-xs disabled:opacity-50"
-              >
-                {publishing ? (selectedVideo ? "Mengunggah video..." : "Memposting...") : "Publikasikan"}
-              </button>
-            </div>
-          </form>
-        </div>
+            </form>
+          </div>
         </ModalPortal>
       ) : null}
 
       {/* Live Camera Capture Modal */}
       {showCameraModal ? (
         <ModalPortal onClose={closeCamera}>
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Kamera"
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) closeCamera();
-          }}
-        >
-          <div className="relative w-full max-w-lg space-y-4 rounded-2xl border border-white/[0.12] bg-[#12151C]/95 p-5 shadow-2xl backdrop-blur-xl">
-            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
-              <h2 className="text-base font-semibold text-[#F4F6F8]">Ambil Foto</h2>
-              <button
-                type="button"
-                onClick={closeCamera}
-                aria-label="Tutup kamera"
-                className="rounded-full p-1.5 text-[#9A9FA8] transition-colors hover:bg-white/[0.08] hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {cameraError ? (
-              <p className="rounded-lg border border-[#FF4655]/40 bg-[#FF4655]/10 px-3 py-2.5 text-xs text-[#FF858F]">
-                {cameraError}
-              </p>
-            ) : (
-              <div className="overflow-hidden rounded-xl border border-white/[0.1] bg-black">
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  className="aspect-video w-full object-cover"
-                />
-              </div>
-            )}
-
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={closeCamera} className="btn-secondary text-xs">
-                Batal
-              </button>
-              {!cameraError ? (
-                <button type="button" onClick={capturePhoto} className="btn-primary text-xs">
-                  <Camera className="h-3.5 w-3.5" />
-                  Jepret Foto
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Kamera"
+            className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) closeCamera();
+            }}
+          >
+            <div className="relative w-full max-w-lg space-y-4 rounded-2xl border border-white/[0.12] bg-[#12151C]/95 p-5 shadow-2xl backdrop-blur-xl">
+              <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+                <h2 className="text-base font-semibold text-[#F4F6F8]">Ambil Foto</h2>
+                <button
+                  type="button"
+                  onClick={closeCamera}
+                  aria-label="Tutup kamera"
+                  className="rounded-full p-1.5 text-[#9A9FA8] transition-colors hover:bg-white/[0.08] hover:text-white"
+                >
+                  <X className="h-4 w-4" />
                 </button>
-              ) : null}
+              </div>
+
+              {cameraError ? (
+                <p className="rounded-lg border border-[#FF4655]/40 bg-[#FF4655]/10 px-3 py-2.5 text-xs text-[#FF858F]">
+                  {cameraError}
+                </p>
+              ) : (
+                <div className="overflow-hidden rounded-xl border border-white/[0.1] bg-black">
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className="aspect-video w-full object-cover"
+                  />
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={closeCamera} className="btn-secondary text-xs">
+                  Batal
+                </button>
+                {!cameraError ? (
+                  <button type="button" onClick={capturePhoto} className="btn-primary text-xs">
+                    <Camera className="h-3.5 w-3.5" />
+                    Jepret Foto
+                  </button>
+                ) : null}
+              </div>
             </div>
           </div>
-        </div>
         </ModalPortal>
       ) : null}
 
-      {/* Full-width Feed with Inline Comments */}
-      <div className="surface-panel divide-y divide-white/[0.08] overflow-hidden">
+      {/* Full-width Feed Cards (Facebook-style separate cards per post) */}
+      <div className="space-y-4">
         {loadingFeed && posts.length === 0 ? (
-          <div className="divide-y divide-white/[0.06]">
+          <div className="space-y-4">
             {[1, 2, 3].map((n) => (
-              <div key={n} className="space-y-3 p-5">
+              <div key={n} className="surface-panel space-y-3 rounded-2xl p-5">
                 <div className="flex items-center gap-3">
                   <div className="h-9 w-9 animate-pulse rounded-full bg-white/[0.07]" />
                   <div className="space-y-1.5">
@@ -1319,7 +1332,7 @@ export default function SocialFeedPage() {
             ))}
           </div>
         ) : filteredPosts.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 p-10 text-center">
+          <div className="surface-panel flex flex-col items-center gap-3 rounded-2xl p-10 text-center">
             <MessageSquare className="h-8 w-8 text-[#636A75]" />
             <p className="text-sm text-[#9A9FA8]">Belum ada postingan pada filter ini.</p>
             {searchQuery.trim() || gameFilter !== "all" ? (
@@ -1343,7 +1356,7 @@ export default function SocialFeedPage() {
               <article
                 key={p.id}
                 id={`post-${p.id}`}
-                className={`space-y-3 p-5 transition-colors hover:bg-white/[0.015] ${highlightedPostId === p.id ? "bg-[#FBBF24]/[0.06] ring-1 ring-inset ring-[#FBBF24]/40" : ""
+                className={`surface-panel space-y-3 rounded-2xl p-5 transition-colors hover:border-white/[0.2] ${highlightedPostId === p.id ? "ring-2 ring-[#FBBF24]/50" : ""
                   }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -1661,13 +1674,12 @@ export default function SocialFeedPage() {
                             key={`${tag.kind}-${tag.id}`}
                             href={tagHref(tag)}
                             onClick={() => setActivePost(null)}
-                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-                              tag.kind === "user"
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${tag.kind === "user"
                                 ? "border-[#60A5FA]/30 bg-[#60A5FA]/10 text-[#BFDBFE]"
                                 : tag.kind === "team"
                                   ? "border-[#34D399]/30 bg-[#34D399]/10 text-[#A7F3D0]"
                                   : "border-[#FBBF24]/30 bg-[#FBBF24]/10 text-[#FDE68A]"
-                            }`}
+                              }`}
                           >
                             {tag.kind === "user" ? (
                               <User className="h-3 w-3" />
@@ -1719,9 +1731,8 @@ export default function SocialFeedPage() {
                 <button
                   type="button"
                   onClick={() => void handleToggleLike(activePost)}
-                  className={`inline-flex items-center gap-1.5 transition-colors ${
-                    activePost.liked_by_me ? "text-[#FF4655]" : "hover:text-white"
-                  }`}
+                  className={`inline-flex items-center gap-1.5 transition-colors ${activePost.liked_by_me ? "text-[#FF4655]" : "hover:text-white"
+                    }`}
                 >
                   <Heart className="h-3.5 w-3.5" />
                   <span className="tabular-nums">{activePost.likes_count}</span>
@@ -1932,73 +1943,73 @@ export default function SocialFeedPage() {
       {/* Edit Post Modal */}
       {editingPost ? (
         <ModalPortal onClose={() => setEditingPost(null)}>
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Edit Postingan"
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setEditingPost(null);
-          }}
-        >
-          <form
-            onSubmit={handleSaveEdit}
-            className="w-full max-w-xl space-y-4 rounded-2xl border border-white/[0.12] bg-[#12151C]/95 p-6 shadow-2xl backdrop-blur-xl"
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit Postingan"
+            className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setEditingPost(null);
+            }}
           >
-            <div className="relative flex items-center justify-center border-b border-white/[0.08] pb-3">
-              <h2 className="text-base font-semibold text-[#F4F6F8]">Edit Postingan</h2>
-              <button
-                type="button"
-                onClick={() => setEditingPost(null)}
-                aria-label="Tutup edit postingan"
-                className="absolute right-0 rounded-full bg-white/[0.06] p-1.5 text-[#9A9FA8] hover:bg-white/[0.12] hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <select
-              aria-label="Game postingan"
-              value={editingPost.gameId}
-              onChange={(e) =>
-                setEditingPost((prev) => (prev ? { ...prev, gameId: e.target.value } : null))
-              }
-              className="rounded-md border border-white/[0.1] bg-white/[0.05] px-2.5 py-1 text-xs text-[#CBD2DC] focus:border-white/[0.22] focus:outline-none"
+            <form
+              onSubmit={handleSaveEdit}
+              className="w-full max-w-xl space-y-4 rounded-2xl border border-white/[0.12] bg-[#12151C]/95 p-6 shadow-2xl backdrop-blur-xl"
             >
-              <option value="" className="bg-[#12151C]">Umum</option>
-              {games.map((g) => (
-                <option key={g.id} value={String(g.id)} className="bg-[#12151C]">
-                  {g.name}
-                </option>
-              ))}
-            </select>
-            <textarea
-              required
-              autoFocus
-              rows={5}
-              value={editingPost.text}
-              onChange={(e) =>
-                setEditingPost((prev) => (prev ? { ...prev, text: e.target.value } : null))
-              }
-              className="w-full resize-none rounded-xl border border-white/[0.08] bg-white/[0.04] px-4 py-3 text-sm leading-relaxed text-[#F4F6F8] focus:border-white/[0.22] focus:outline-none"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setEditingPost(null)}
-                className="btn-secondary text-xs"
+              <div className="relative flex items-center justify-center border-b border-white/[0.08] pb-3">
+                <h2 className="text-base font-semibold text-[#F4F6F8]">Edit Postingan</h2>
+                <button
+                  type="button"
+                  onClick={() => setEditingPost(null)}
+                  aria-label="Tutup edit postingan"
+                  className="absolute right-0 rounded-full bg-white/[0.06] p-1.5 text-[#9A9FA8] hover:bg-white/[0.12] hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <select
+                aria-label="Game postingan"
+                value={editingPost.gameId}
+                onChange={(e) =>
+                  setEditingPost((prev) => (prev ? { ...prev, gameId: e.target.value } : null))
+                }
+                className="rounded-md border border-white/[0.1] bg-white/[0.05] px-2.5 py-1 text-xs text-[#CBD2DC] focus:border-white/[0.22] focus:outline-none"
               >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={savingEdit || !editingPost.text.trim()}
-                className="btn-primary text-xs disabled:opacity-50"
-              >
-                {savingEdit ? "Menyimpan..." : "Simpan Perubahan"}
-              </button>
-            </div>
-          </form>
-        </div>
+                <option value="" className="bg-[#12151C]">Umum</option>
+                {games.map((g) => (
+                  <option key={g.id} value={String(g.id)} className="bg-[#12151C]">
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+              <textarea
+                required
+                autoFocus
+                rows={5}
+                value={editingPost.text}
+                onChange={(e) =>
+                  setEditingPost((prev) => (prev ? { ...prev, text: e.target.value } : null))
+                }
+                className="w-full resize-none rounded-xl border border-white/[0.08] bg-white/[0.04] px-4 py-3 text-sm leading-relaxed text-[#F4F6F8] focus:border-white/[0.22] focus:outline-none"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingPost(null)}
+                  className="btn-secondary text-xs"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit || !editingPost.text.trim()}
+                  className="btn-primary text-xs disabled:opacity-50"
+                >
+                  {savingEdit ? "Menyimpan..." : "Simpan Perubahan"}
+                </button>
+              </div>
+            </form>
+          </div>
         </ModalPortal>
       ) : null}
 
@@ -2007,30 +2018,30 @@ export default function SocialFeedPage() {
       {/* Image Lightbox Modal */}
       {lightboxImage ? (
         <ModalPortal onClose={() => setLightboxImage(null)}>
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Pratinjau gambar penuh"
-          data-theme-keep-dark="true"
-          onClick={() => setLightboxImage(null)}
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
-        >
-          <button
-            type="button"
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pratinjau gambar penuh"
+            data-theme-keep-dark="true"
             onClick={() => setLightboxImage(null)}
-            aria-label="Tutup gambar"
-            className="absolute right-4 top-4 rounded-full bg-white/10 p-2 text-white transition-colors hover:bg-white/20"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
           >
-            <X className="h-5 w-5" />
-          </button>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={lightboxImage}
-            alt="Gambar penuh"
-            onClick={(e) => e.stopPropagation()}
-            className="max-h-[90vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
-          />
-        </div>
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              aria-label="Tutup gambar"
+              className="absolute right-4 top-4 rounded-full bg-white/10 p-2 text-white transition-colors hover:bg-white/20"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightboxImage}
+              alt="Gambar penuh"
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[90vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
+            />
+          </div>
         </ModalPortal>
       ) : null}
     </div>

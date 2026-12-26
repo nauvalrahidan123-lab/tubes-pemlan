@@ -284,6 +284,7 @@ export interface UserHistoryMatch {
 export interface HostedTournament {
   tournament_id: number;
   tournament_name: string;
+  game_id?: number | null;
   format: string;
   status: string;
   participants: number;
@@ -331,6 +332,7 @@ export interface NotificationOut {
   message: string;
   type: string;
   is_read: boolean;
+  target_url?: string | null;
   created_at?: string | null;
 }
 
@@ -364,6 +366,7 @@ export interface UserProfileOut {
   display_name?: string | null;
   bio?: string | null;
   avatar_url?: string | null;
+  banner_url?: string | null;
   favorite_game_id?: number | null;
   favorite_game_name?: string | null;
   followers_count: number;

@@ -8,7 +8,7 @@ from business_logic.exceptions import (
 )
 from business_logic import progression
 from business_logic.formats import get_format
-from business_logic.notifier import INotifier
+from business_logic.notifier import INotifier, send_notification
 from business_logic.scoring import get_scoring
 from business_logic.scoring.base import ScoreEntry
 from models import (
@@ -104,11 +104,18 @@ class TournamentService:
         message: str,
         roles: tuple[str, ...] = ("co_organizer", "referee"),
     ) -> None:
+        lower = message.lower()
+        if any(k in lower for k in ("match", "ronde", "skor", "hasil", "verifikasi", "walkover", "dispute", "koreksi")):
+            target_url = f"/tournaments/{tournament.id}?tab=bracket"
+        elif any(k in lower for k in ("pendaftaran", "menunggu persetujuan")):
+            target_url = f"/tournaments/{tournament.id}?tab=peserta"
+        else:
+            target_url = f"/tournaments/{tournament.id}"
         recipients = {tournament.organizer_id} | self.repo.list_staff_user_ids(
             tournament.id, roles=roles
         )
         for uid in recipients:
-            self.notifier.notify(uid, message)
+            send_notification(self.notifier, uid, message, target_url=target_url)
 
     def _build_roster_snapshot(self, game_id: int, members: list, guests: list) -> list[dict]:
         user_ids = [m.user_id for m in members]
@@ -199,20 +206,27 @@ class TournamentService:
         game = self.repo.get_game(tournament.game_id)
         return game is not None and game.participant_type == "team"
 
-    def _notify_team_or_user(self, is_team: bool, participant_id: int | None, message: str) -> None:
+    def _notify_team_or_user(
+        self,
+        is_team: bool,
+        participant_id: int | None,
+        message: str,
+        target_url: str | None = None,
+    ) -> None:
         if participant_id is None:
             return
         if is_team:
             for uid in self.repo.list_team_member_ids(participant_id):
-                self.notifier.notify(uid, message)
+                send_notification(self.notifier, uid, message, target_url=target_url)
         else:
-            self.notifier.notify(participant_id, message)
+            send_notification(self.notifier, participant_id, message, target_url=target_url)
 
     def _notify_registration(self, reg: Registration, message: str) -> None:
+        target_url = f"/tournaments/{reg.tournament_id}"
         if reg.team_id is not None:
-            self._notify_team_or_user(True, reg.team_id, message)
+            self._notify_team_or_user(True, reg.team_id, message, target_url=target_url)
         else:
-            self._notify_team_or_user(False, reg.user_id, message)
+            self._notify_team_or_user(False, reg.user_id, message, target_url=target_url)
 
     def _points_for(self, tournament: Tournament, match: Match, s1: int, s2: int) -> dict:
         game = self.repo.get_game(tournament.game_id)
@@ -1013,7 +1027,12 @@ class TournamentService:
         self.repo.commit()
         participants = (match.team1_id, match.team2_id) if is_team else (match.player1_id, match.player2_id)
         for pid in participants:
-            self._notify_team_or_user(is_team, pid, f"Hasil match #{match.id} telah diverifikasi")
+            self._notify_team_or_user(
+                is_team,
+                pid,
+                f"Hasil match #{match.id} telah diverifikasi",
+                target_url=f"/tournaments/{t.id}?tab=bracket",
+            )
         return match
 
     def reject_result(self, match_id: int, actor_id: int, reason: str) -> tuple[Match, dict]:
@@ -1039,6 +1058,7 @@ class TournamentService:
                 is_team,
                 pid,
                 f"Laporan hasil match #{match.id} ditolak organizer. Alasan: {reason}",
+                target_url=f"/tournaments/{t.id}?tab=bracket",
             )
         details = {
             "old_value": {"status": old_status},
@@ -1115,6 +1135,7 @@ class TournamentService:
                 is_team,
                 pid,
                 f"Match #{match.id} diputuskan Walkover (WO). Alasan: {reason}",
+                target_url=f"/tournaments/{t.id}?tab=bracket",
             )
         details = {
             "old_value": {"status": old_status},
@@ -1227,7 +1248,12 @@ class TournamentService:
 
         participants = (match.team1_id, match.team2_id) if is_team else (match.player1_id, match.player2_id)
         for pid in participants:
-            self._notify_team_or_user(is_team, pid, f"Skor match #{match.id} telah dikoreksi organizer")
+            self._notify_team_or_user(
+                is_team,
+                pid,
+                f"Skor match #{match.id} telah dikoreksi organizer",
+                target_url=f"/tournaments/{t.id}?tab=bracket",
+            )
 
         winner_changed = old_winner is not None and new_winner != old_winner
         new_value = {
@@ -1461,8 +1487,18 @@ class TournamentService:
     def update_tournament(self, tournament_id: int, actor_id: int, changes: dict) -> Tournament:
         t = self._get_tournament(tournament_id)
         self._require_organizer_or_co(t, actor_id)
-        if t.status not in ("draft", "open"):
-            raise BusinessRuleError("Turnamen yang sudah berjalan tidak bisa diubah")
+        if t.status in ("finished", "cancelled"):
+            raise BusinessRuleError("Turnamen yang sudah selesai atau dibatalkan tidak bisa diubah")
+        if t.status == "ongoing":
+            if "start_at" in changes or "registration_close_at" in changes:
+                raise BusinessRuleError(
+                    "Jadwal mulai dan tutup pendaftaran tidak bisa diubah saat turnamen sudah berlangsung (Live)"
+                )
+            disallowed = set(changes.keys()) - {"description"}
+            if disallowed:
+                raise BusinessRuleError(
+                    "Hanya deskripsi turnamen yang bisa diubah saat turnamen sudah berlangsung"
+                )
 
         if "name" in changes:
             name = (changes["name"] or "").strip()
@@ -1509,7 +1545,9 @@ class TournamentService:
                 if rf
                 else None
             )
-        for field in ("description", "rules", "start_at", "registration_close_at"):
+        if "description" in changes:
+            t.description = (changes["description"] or "").strip() or None
+        for field in ("rules", "start_at", "registration_close_at"):
             if field in changes:
                 setattr(t, field, changes[field])
         if (
@@ -1569,7 +1607,12 @@ class TournamentService:
         match.status = "verified"
         self.repo.commit()
         for pid in ids:
-            self._notify_team_or_user(is_team, pid, f"Hasil ronde {match.round_number} turnamen '{t.name}' tersedia")
+            self._notify_team_or_user(
+                is_team,
+                pid,
+                f"Hasil ronde {match.round_number} turnamen '{t.name}' tersedia",
+                target_url=f"/tournaments/{t.id}?tab=bracket",
+            )
         return standings
 
     def correct_battle_royale_round(
@@ -1617,7 +1660,10 @@ class TournamentService:
         self.repo.commit()
         for pid in ids:
             self._notify_team_or_user(
-                is_team, pid, f"Skor ronde {match.round_number} turnamen '{t.name}' telah dikoreksi"
+                is_team,
+                pid,
+                f"Skor ronde {match.round_number} turnamen '{t.name}' telah dikoreksi",
+                target_url=f"/tournaments/{t.id}?tab=bracket",
             )
         return standings, {"old_value": old_value, "new_value": {"entries": standings}, "reason": reason}
 
@@ -2011,6 +2057,7 @@ class TournamentService:
             {
                 "tournament_id": t.id,
                 "tournament_name": t.name,
+                "game_id": t.game_id,
                 "format": t.format,
                 "status": t.status,
                 "participants": self.repo.count_approved_registrations(t.id),
@@ -2086,9 +2133,11 @@ class TournamentService:
             TournamentStaff(tournament_id=t.id, user_id=target.id, staff_role=staff_role)
         )
         self.repo.commit()
-        self.notifier.notify(
+        send_notification(
+            self.notifier,
             target.id,
             f"Kamu ditunjuk sebagai {staff_role} di turnamen '{t.name}'",
+            target_url=f"/tournaments/{t.id}",
         )
         return {
             "tournament_id": staff.tournament_id,
@@ -2183,7 +2232,10 @@ class TournamentService:
         participants = (match.team1_id, match.team2_id) if is_team else (match.player1_id, match.player2_id)
         for pid in participants:
             self._notify_team_or_user(
-                is_team, pid, f"Jadwal / info lobby Match #{match.id} telah diperbarui panitia"
+                is_team,
+                pid,
+                f"Jadwal / info lobby Match #{match.id} telah diperbarui panitia",
+                target_url=f"/tournaments/{t.id}?tab=bracket",
             )
         return match
 

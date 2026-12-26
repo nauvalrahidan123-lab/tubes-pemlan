@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ChevronDown, Gamepad2, Lock, Plus, Search, SlidersHorizontal, Trophy, X } from "lucide-react";
+import { ArrowRight, Calendar, ChevronDown, Gamepad2, Lock, Plus, Search, SlidersHorizontal, Trophy, X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatShortDate, formatTournamentFormat, getGameTheme } from "@/lib/format";
+import { formatDateOnly, formatTournamentFormat, getGameTheme } from "@/lib/format";
 import type { GameOut, TournamentOut, UserHistoryOut } from "@/lib/types";
 import { GameBadge } from "@/components/GameBadge";
 import { SpotlightCard } from "@/components/SpotlightCard";
@@ -150,9 +150,9 @@ export default function TournamentsPage() {
 
           {/* Foreground Left */}
           <div className="relative z-10 flex min-w-0 flex-1 items-center gap-4">
-            <GameBadge name={gameName} size="md" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 truncate text-sm font-semibold text-[#F4F6F8] group-hover:text-white">
+            <GameBadge name={gameName} size="lg" />
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-2 truncate text-sm font-semibold leading-tight text-[#F4F6F8] group-hover:text-white">
                 <span className="truncate">{t.name}</span>
                 {t.is_private ? (
                   <span className="inline-flex shrink-0 items-center gap-1 rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-[#FDE68A]">
@@ -161,11 +161,28 @@ export default function TournamentsPage() {
                   </span>
                 ) : null}
               </div>
-              <div className="mt-0.5 truncate text-xs text-[#636A75]">
+              <div className="truncate text-xs font-medium text-[#9A9FA8]">
                 {gameName}
-                {!isMine && t.organizer_name ? ` · oleh ${t.organizer_name}` : ""}
-                {t.start_at ? ` · ${formatShortDate(t.start_at)}` : ""}
-                {t.description ? ` · ${t.description}` : ""}
+                {!isMine && t.organizer_name ? (
+                  <span className="font-normal text-[#636A75]"> · oleh {t.organizer_name}</span>
+                ) : null}
+                {t.description ? (
+                  <span className="font-normal text-[#636A75]"> · {t.description}</span>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#636A75]">
+                <Calendar className="h-3 w-3 shrink-0 text-[#9A9FA8]" aria-hidden="true" />
+                {t.start_at || t.registration_close_at ? (
+                  <>
+                    {t.start_at ? <span>Mulai {formatDateOnly(t.start_at)}</span> : null}
+                    {t.start_at && t.registration_close_at ? <span>·</span> : null}
+                    {t.registration_close_at ? (
+                      <span>Tutup daftar {formatDateOnly(t.registration_close_at)}</span>
+                    ) : null}
+                  </>
+                ) : (
+                  <span>Jadwal menyusul (TBA)</span>
+                )}
               </div>
             </div>
           </div>

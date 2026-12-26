@@ -187,6 +187,85 @@ def test_patch_and_delete_rules(client):
     assert client.delete(f"/api/tournaments/{t2['id']}", headers=org["headers"]).status_code == 409
 
 
+def test_organizer_edit_schedule_and_description_rules(client):
+    org = signup(client, "org_sched", "organizer")
+    other = signup(client, "user_other")
+    t = make_tournament(client, org, make_game(client, org, name="Sched Game"), name="Cup Jadwal")
+    tid = t["id"]
+    url = f"/api/tournaments/{tid}"
+
+    # Buka pendaftaran: jadwal dan deskripsi bisa diedit
+    client.post(f"{url}/status", json={"status": "open"}, headers=org["headers"])
+    r_open = client.patch(
+        url,
+        json={
+            "description": "Deskripsi awal open",
+            "start_at": "2030-06-10T10:00:00Z",
+            "registration_close_at": "2030-06-09T10:00:00Z",
+        },
+        headers=org["headers"],
+    )
+    assert r_open.status_code == 200
+    body = r_open.json()
+    assert body["description"] == "Deskripsi awal open"
+    assert body["start_at"] is not None
+    assert body["registration_close_at"] is not None
+
+    # Tutup pendaftaran > jadwal mulai ditolak
+    r_bad_dates = client.patch(
+        url,
+        json={
+            "start_at": "2030-06-09T10:00:00Z",
+            "registration_close_at": "2030-06-10T10:00:00Z",
+        },
+        headers=org["headers"],
+    )
+    assert r_bad_dates.status_code == 422
+
+    # Daftarkan 2 peserta lalu mulai turnamen (ongoing / Live)
+    players = [signup(client, "sp1"), signup(client, "sp2")]
+    for p in players:
+        assert client.post(f"{url}/register", headers=p["headers"]).status_code == 201
+    assert client.post(f"{url}/start", headers=org["headers"]).status_code == 200
+
+    # Saat Live: deskripsi tetap bisa diedit
+    r_desc = client.patch(url, json={"description": "Deskripsi saat live"}, headers=org["headers"])
+    assert r_desc.status_code == 200
+    assert r_desc.json()["description"] == "Deskripsi saat live"
+
+    # Saat Live: jadwal mulai, tutup pendaftaran, dan field lain terkunci
+    assert (
+        client.patch(url, json={"start_at": "2030-06-12T10:00:00Z"}, headers=org["headers"]).status_code
+        == 409
+    )
+    assert (
+        client.patch(
+            url,
+            json={"registration_close_at": "2030-06-11T10:00:00Z"},
+            headers=org["headers"],
+        ).status_code
+        == 409
+    )
+    assert client.patch(url, json={"name": "Nama Diubah"}, headers=org["headers"]).status_code == 409
+
+    # Non-organizer ditolak
+    assert client.patch(url, json={"description": "Hack"}, headers=other["headers"]).status_code == 403
+
+    # Selesaikan turnamen -> deskripsi juga terkunci
+    matches = client.get(f"{url}/matches").json()
+    m_id = matches[0]["id"]
+    client.post(
+        f"/api/matches/{m_id}/result",
+        json={"score_p1": 2, "score_p2": 0},
+        headers=org["headers"],
+    )
+    assert client.post(f"{url}/status", json={"status": "finished"}, headers=org["headers"]).status_code == 200
+    assert (
+        client.patch(url, json={"description": "Setelah selesai"}, headers=org["headers"]).status_code
+        == 409
+    )
+
+
 def test_register_rules(client):
     org = signup(client, "org1", "organizer")
     t = make_tournament(client, org, make_game(client, org), slots=2)

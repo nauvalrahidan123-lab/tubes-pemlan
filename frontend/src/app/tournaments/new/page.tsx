@@ -411,11 +411,17 @@ export default function NewTournamentPage() {
           </h2>
 
           <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-[#CBD2DC]">
-              Deskripsi <span className="text-[#636A75]">(opsional)</span>
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[#CBD2DC]">
+                Deskripsi Singkat <span className="text-[#636A75]">(opsional · maks. 120 karakter)</span>
+              </span>
+              <span className="font-mono text-[10px] tabular-nums text-[#636A75]">
+                {description.length}/120
+              </span>
+            </div>
             <input
               type="text"
+              maxLength={120}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Ringkasan singkat turnamen..."

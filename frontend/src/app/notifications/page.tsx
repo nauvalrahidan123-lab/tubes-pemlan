@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
-import { ArrowRight, Bell, CheckCheck, Flag, MessageCircle, Trophy, Users } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, Bell, CheckCheck, Flag, MessageCircle, Trophy, UserPlus, Users } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatShortDate } from "@/lib/format";
@@ -10,24 +10,95 @@ import { Toast } from "@/components/Toast";
 import { createBattleHubSocket } from "@/lib/ws";
 import type { NotificationOut } from "@/lib/types";
 
-function getNotifMeta(type: string) {
-  const t = type.toLowerCase();
-  if (t.includes("report") || t.includes("laporan")) {
-    return { label: "Laporan", Icon: Flag, tone: "bg-[#FF4655]/10 text-[#FF858F]", href: "/dashboard" };
+function getNotifMeta(n: NotificationOut) {
+  const text = `${n.type} ${n.title} ${n.message}`.toLowerCase();
+  const explicitHref =
+    n.target_url && n.target_url.startsWith("/") ? n.target_url : null;
+  if (text.includes("melaporkan") || text.includes("report") || text.includes("laporan")) {
+    return {
+      label: "Laporan",
+      Icon: Flag,
+      tone: "bg-[#FF4655]/10 text-[#FF858F]",
+      href: explicitHref ?? "/dashboard",
+    };
   }
-  if (t.includes("team") || t.includes("tim") || t.includes("invite")) {
-    return { label: "Tim", Icon: Users, tone: "bg-[#60A5FA]/10 text-[#93C5FD]", href: "/teams" };
+  if (
+    text.includes("tim '") ||
+    text.includes("diundang ke tim") ||
+    text.includes("undangan tim") ||
+    text.includes("minta gabung") ||
+    text.includes("permintaan gabung") ||
+    text.includes("kapten tim") ||
+    text.includes("dikeluarkan dari tim") ||
+    text.includes("bergabung ke tim") ||
+    text.includes("team") ||
+    text.includes("invite")
+  ) {
+    return {
+      label: "Tim",
+      Icon: Users,
+      tone: "bg-[#60A5FA]/10 text-[#93C5FD]",
+      href: explicitHref ?? "/teams",
+    };
   }
-  if (t.includes("tournament") || t.includes("match") || t.includes("bracket") || t.includes("score")) {
-    return { label: "Turnamen", Icon: Trophy, tone: "bg-[#FBBF24]/10 text-[#FDE68A]", href: "/tournaments" };
+  if (
+    text.includes("turnamen") ||
+    text.includes("tournament") ||
+    text.includes("match") ||
+    text.includes("bracket") ||
+    text.includes("skor") ||
+    text.includes("score") ||
+    text.includes("waitlist") ||
+    text.includes("co_organizer") ||
+    text.includes("referee") ||
+    text.includes("wasit") ||
+    text.includes("pendaftaran")
+  ) {
+    return {
+      label: "Turnamen",
+      Icon: Trophy,
+      tone: "bg-[#FBBF24]/10 text-[#FDE68A]",
+      href: explicitHref ?? "/tournaments",
+    };
   }
-  if (t.includes("post") || t.includes("comment") || t.includes("like") || t.includes("follow") || t.includes("mention")) {
-    return { label: "Sosial", Icon: MessageCircle, tone: "bg-[#34D399]/10 text-[#A7F3D0]", href: "/social" };
+  if (text.includes("mulai mengikuti") || text.includes("follow")) {
+    return {
+      label: "Pengikut",
+      Icon: UserPlus,
+      tone: "bg-[#818CF8]/10 text-[#A5B4FC]",
+      href: explicitHref ?? "/social",
+    };
   }
-  if (t.includes("chat")) {
-    return { label: "Chat", Icon: MessageCircle, tone: "bg-[#34D399]/10 text-[#A7F3D0]", href: "/chat" };
+  if (
+    text.includes("post") ||
+    text.includes("komentar") ||
+    text.includes("menyukai") ||
+    text.includes("menandai") ||
+    text.includes("comment") ||
+    text.includes("like") ||
+    text.includes("mention")
+  ) {
+    return {
+      label: "Sosial",
+      Icon: MessageCircle,
+      tone: "bg-[#34D399]/10 text-[#A7F3D0]",
+      href: explicitHref ?? "/social",
+    };
   }
-  return { label: "Info", Icon: Bell, tone: "bg-white/[0.06] text-[#CBD2DC]", href: null };
+  if (text.includes("chat") || text.includes("pesan")) {
+    return {
+      label: "Chat",
+      Icon: MessageCircle,
+      tone: "bg-[#34D399]/10 text-[#A7F3D0]",
+      href: explicitHref ?? "/chat",
+    };
+  }
+  return {
+    label: "Info",
+    Icon: Bell,
+    tone: "bg-white/[0.06] text-[#CBD2DC]",
+    href: explicitHref,
+  };
 }
 
 function formatRelativeTime(iso?: string | null): string {
@@ -44,6 +115,7 @@ function formatRelativeTime(iso?: string | null): string {
 }
 
 export default function NotificationsPage() {
+  const router = useRouter();
   const { user, token } = useAuth();
   const [items, setItems] = useState<NotificationOut[]>([]);
   const [loading, setLoading] = useState(true);
@@ -183,13 +255,33 @@ export default function NotificationsPage() {
           </div>
         ) : (
           visible.map((n) => {
-            const meta = getNotifMeta(n.type);
+            const meta = getNotifMeta(n);
             const Icon = meta.Icon;
             const rel = formatRelativeTime(n.created_at);
+            const handleOpen = () => {
+              if (!meta.href) return;
+              if (!n.is_read) void markRead(n.id);
+              router.push(meta.href);
+            };
             return (
               <div
                 key={n.id}
-                className={`flex items-start gap-3.5 px-5 py-4 transition-colors hover:bg-white/[0.02] ${
+                role={meta.href ? "link" : undefined}
+                tabIndex={meta.href ? 0 : undefined}
+                onClick={meta.href ? handleOpen : undefined}
+                onKeyDown={
+                  meta.href
+                    ? (e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          handleOpen();
+                        }
+                      }
+                    : undefined
+                }
+                className={`group flex items-start gap-3.5 px-5 py-4 transition-colors hover:bg-white/[0.03] ${
+                  meta.href ? "cursor-pointer" : ""
+                } ${
                   n.is_read ? "opacity-65" : "border-l-2 border-l-[#F4F6F8] bg-white/[0.02]"
                 }`}
               >
@@ -200,37 +292,35 @@ export default function NotificationsPage() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-[#F4F6F8]">{n.title}</span>
+                    <span className="text-sm font-semibold text-[#F4F6F8] group-hover:text-white">
+                      {n.title}
+                    </span>
                     <span className="badge text-[10px]">{meta.label}</span>
                     {rel ? (
                       <span className="font-mono text-[10px] text-[#636A75]">{rel}</span>
                     ) : null}
                   </div>
                   <p className="mt-1 text-sm text-[#9A9FA8]">{n.message}</p>
-                  {meta.href ? (
-                    <Link
-                      href={meta.href}
-                      onClick={() => {
-                        if (!n.is_read) void markRead(n.id);
+                </div>
+                <div className="flex shrink-0 items-center gap-2.5 self-center">
+                  {!n.is_read ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void markRead(n.id);
                       }}
-                      className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-[#93C5FD] transition-colors hover:underline"
+                      className="btn-secondary px-3 py-1 text-xs"
                     >
-                      Lihat detail
-                      <ArrowRight className="h-3 w-3" />
-                    </Link>
+                      Tandai Dibaca
+                    </button>
+                  ) : (
+                    <span className="font-mono text-[11px] text-[#636A75]">Dibaca</span>
+                  )}
+                  {meta.href ? (
+                    <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
                   ) : null}
                 </div>
-                {!n.is_read ? (
-                  <button
-                    type="button"
-                    onClick={() => void markRead(n.id)}
-                    className="btn-secondary shrink-0 px-3 py-1 text-xs"
-                  >
-                    Tandai Dibaca
-                  </button>
-                ) : (
-                  <span className="shrink-0 font-mono text-[11px] text-[#636A75]">Dibaca</span>
-                )}
               </div>
             );
           })

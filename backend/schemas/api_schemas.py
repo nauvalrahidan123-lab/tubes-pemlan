@@ -623,6 +623,7 @@ class UserHistoryMatch(BaseModel):
 class HostedTournament(BaseModel):
     tournament_id: int
     tournament_name: str
+    game_id: int | None = None
     format: str
     status: str
     participants: int
@@ -724,6 +725,7 @@ class NotificationOut(ORMModel):
     title: str
     message: str
     type: str
+    target_url: str | None = None
     is_read: bool
     created_at: datetime | None = None
 
@@ -737,9 +739,10 @@ class ProfileUpdate(BaseModel):
     display_name: str | None = Field(default=None, max_length=60)
     bio: str | None = Field(default=None, max_length=300)
     avatar_url: str | None = Field(default=None, max_length=255)
+    banner_url: str | None = Field(default=None, max_length=255)
     favorite_game_id: int | None = Field(default=None, gt=0)
 
-    @field_validator("avatar_url")
+    @field_validator("avatar_url", "banner_url")
     @classmethod
     def check_avatar_url(cls, v: str | None) -> str | None:
         return validate_safe_url(v)
@@ -780,6 +783,7 @@ class UserProfileOut(BaseModel):
     display_name: str | None = None
     bio: str | None = None
     avatar_url: str | None = None
+    banner_url: str | None = None
     favorite_game_id: int | None = None
     favorite_game_name: str | None = None
     followers_count: int = 0

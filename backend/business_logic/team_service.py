@@ -8,7 +8,7 @@ from business_logic.exceptions import (
     NotFoundError,
     PermissionDeniedError,
 )
-from business_logic.notifier import INotifier
+from business_logic.notifier import INotifier, send_notification
 from sqlalchemy import select
 from models import Team, TeamGuestMember, TeamInvitation, TeamJoinRequest, TeamMember, UserProfile
 
@@ -375,7 +375,12 @@ class TeamService:
             request.status = "pending"
             request.updated_at = now
         self.team_repo.commit()
-        self.notifier.notify(team.leader_id, f"{actor.username} minta gabung ke tim '{team.name}'")
+        send_notification(
+            self.notifier,
+            team.leader_id,
+            f"{actor.username} minta gabung ke tim '{team.name}'",
+            target_url=f"/teams/{team.id}",
+        )
 
     def _get_pending_request(self, team: Team, actor_id: int, user_id: int) -> TeamJoinRequest:
         if team.leader_id != actor_id:
@@ -395,7 +400,12 @@ class TeamService:
             self.team_repo.delete(invite)
         self.team_repo.add(TeamMember(team_id=team.id, user_id=user_id, role="member"))
         self.team_repo.commit()
-        self.notifier.notify(user_id, f"Permintaan gabung ke tim '{team.name}' diterima")
+        send_notification(
+            self.notifier,
+            user_id,
+            f"Permintaan gabung ke tim '{team.name}' diterima",
+            target_url=f"/teams/{team.id}",
+        )
 
     def reject_join_request(self, team_id: int, actor_id: int, user_id: int) -> None:
         team = self._get_team(team_id)
@@ -403,7 +413,12 @@ class TeamService:
         request.status = "rejected"
         request.updated_at = datetime.now(timezone.utc)
         self.team_repo.commit()
-        self.notifier.notify(user_id, f"Permintaan gabung ke tim '{team.name}' ditolak")
+        send_notification(
+            self.notifier,
+            user_id,
+            f"Permintaan gabung ke tim '{team.name}' ditolak",
+            target_url=f"/teams/{team.id}",
+        )
 
     def add_guest(
         self, team_id: int, actor_id: int, name: str, in_game_id: str | None = None
@@ -476,7 +491,12 @@ class TeamService:
             invite.status = "pending"
             invite.updated_at = now
         self.team_repo.commit()
-        self.notifier.notify(target.id, f"Kamu diundang ke tim '{team.name}'. Buka menu Tim untuk menjawab")
+        send_notification(
+            self.notifier,
+            target.id,
+            f"Kamu diundang ke tim '{team.name}'. Buka menu Tim untuk menjawab",
+            target_url=f"/teams/{team.id}",
+        )
         return {"user_id": target.id, "username": target.username}
 
     def _pending_invitation(self, team_id: int, user_id: int) -> TeamInvitation:
@@ -494,7 +514,12 @@ class TeamService:
         self.team_repo.add(TeamMember(team_id=team.id, user_id=actor_id, role="member"))
         self.team_repo.commit()
         actor = self.user_repo.get_by_id(actor_id)
-        self.notifier.notify(team.leader_id, f"{actor.username} menerima undangan tim '{team.name}'")
+        send_notification(
+            self.notifier,
+            team.leader_id,
+            f"{actor.username} menerima undangan tim '{team.name}'",
+            target_url=f"/teams/{team.id}",
+        )
         return self.get_team_detail(team.id, viewer_id=actor_id)
 
     def decline_invitation(self, team_id: int, actor_id: int) -> None:
@@ -558,7 +583,12 @@ class TeamService:
         self._sync_lineups(team, user_id=target_user_id)
         self.team_repo.commit()
         if actor_id != target_user_id:
-            self.notifier.notify(target_user_id, f"Kamu telah dikeluarkan dari tim '{team.name}'")
+            send_notification(
+                self.notifier,
+                target_user_id,
+                f"Kamu telah dikeluarkan dari tim '{team.name}'",
+                target_url=f"/teams/{team.id}",
+            )
 
     def leave_team(self, team_id: int, actor_id: int) -> None:
         self.remove_member(team_id, actor_id, actor_id)
@@ -578,7 +608,12 @@ class TeamService:
         new_leader.role = "leader"
         team.leader_id = new_leader_id
         self.team_repo.commit()
-        self.notifier.notify(new_leader_id, f"Kamu kini menjadi kapten tim '{team.name}'")
+        send_notification(
+            self.notifier,
+            new_leader_id,
+            f"Kamu kini menjadi kapten tim '{team.name}'",
+            target_url=f"/teams/{team.id}",
+        )
         return self.get_team_detail(team.id, viewer_id=actor_id)
 
     def delete_team(self, team_id: int, actor_id: int) -> bool:
@@ -630,9 +665,11 @@ class TeamService:
         self.team_repo.commit()
         actor = self.user_repo.get_by_id(actor_id)
         if actor is not None:
-            self.notifier.notify(
+            send_notification(
+                self.notifier,
                 team.leader_id,
                 f"{actor.username} bergabung ke tim '{team.name}' via kode undangan",
+                target_url=f"/teams/{team.id}",
             )
         return self.get_team_detail(team.id, viewer_id=actor_id)
 

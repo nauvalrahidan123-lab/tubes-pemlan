@@ -453,3 +453,19 @@ export function formatShortDate(iso?: string | null): string {
     return date.toISOString().slice(0, 16).replace("T", " ");
   }
 }
+
+export function formatDateOnly(iso?: string | null): string {
+  if (!iso) return "-";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "-";
+  try {
+    return new Intl.DateTimeFormat("id-ID", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      timeZone: "Asia/Jakarta",
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}

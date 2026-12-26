@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { ArrowLeft, Calendar, Copy, Download, Link2, Lock, Megaphone, Trash2, Upload, Users, X } from "lucide-react";
+import { useParams, useSearchParams } from "next/navigation";
+import { ArrowLeft, Calendar, Copy, Download, Link2, Lock, Megaphone, Pencil, Save, Trash2, Upload, Users, X } from "lucide-react";
 import { apiFetch, ApiError, getPublicApiUrl, getStoredToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatShortDate, formatTournamentFormat } from "@/lib/format";
@@ -42,6 +42,13 @@ interface BrFormRow {
 const isTeamTournamentForLineup = (value: TournamentDetailOut | null): boolean =>
   value?.game.participant_type === "team";
 
+function toLocalDateTimeInput(iso?: string | null): string {
+  if (!iso) return "";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return "";
+  return new Date(dt.getTime() - dt.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
 const GRADE_STYLE: Record<string, string> = {
   A: "border-[#34D399]/40 bg-[#34D399]/15 text-[#A7F3D0]",
   B: "border-[#60A5FA]/40 bg-[#60A5FA]/15 text-[#BFDBFE]",
@@ -51,10 +58,18 @@ const GRADE_STYLE: Record<string, string> = {
 
 export default function TournamentDetailPage() {
   const params = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
   const tournamentId = Number(params.id);
   const { user } = useAuth();
 
   const [activeTab, setActiveTab] = useState<TabId>("info");
+
+  useEffect(() => {
+    const t = searchParams.get("tab");
+    if (t === "info" || t === "peserta" || t === "bracket" || t === "klasemen" || t === "kelola") {
+      setActiveTab(t);
+    }
+  }, [searchParams]);
   const [detail, setDetail] = useState<TournamentDetailOut | null>(null);
   const [registrations, setRegistrations] = useState<RegistrationOut[]>([]);
   const [matches, setMatches] = useState<MatchOut[]>([]);
@@ -117,6 +132,14 @@ export default function TournamentDetailPage() {
   const [selectedTeamModalId, setSelectedTeamModalId] = useState<number | null>(null);
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [evidenceModalMatch, setEvidenceModalMatch] = useState<MatchOut | null>(null);
+
+  // Edit info & schedule modal (Ringkasan tab)
+  const [showEditInfoModal, setShowEditInfoModal] = useState(false);
+  const [editDescription, setEditDescription] = useState("");
+  const [editStartAt, setEditStartAt] = useState("");
+  const [editRegCloseAt, setEditRegCloseAt] = useState("");
+  const [editInfoError, setEditInfoError] = useState<string | null>(null);
+  const [savingEditInfo, setSavingEditInfo] = useState(false);
 
   const isPrimaryOrganizerOrAdmin = Boolean(
     user && (user.role === "admin" || (detail && user.id === detail.organizer_id))
@@ -369,6 +392,52 @@ export default function TournamentDetailPage() {
       setRejectRegId(null);
       setRejectRegReason("");
     }, "Pendaftaran ditolak.");
+  }
+
+  function openEditInfoModal() {
+    if (!detail) return;
+    setEditDescription(detail.description ?? "");
+    setEditStartAt(toLocalDateTimeInput(detail.start_at));
+    setEditRegCloseAt(toLocalDateTimeInput(detail.registration_close_at));
+    setEditInfoError(null);
+    setShowEditInfoModal(true);
+  }
+
+  async function handleSaveEditInfo(e: FormEvent) {
+    e.preventDefault();
+    if (!detail) return;
+    setEditInfoError(null);
+    const canEditSchedule = detail.status === "draft" || detail.status === "open";
+    if (
+      canEditSchedule &&
+      editStartAt &&
+      editRegCloseAt &&
+      new Date(editRegCloseAt) > new Date(editStartAt)
+    ) {
+      setEditInfoError("Waktu tutup pendaftaran tidak boleh melewati jadwal mulai.");
+      return;
+    }
+    const payload: Record<string, string | null> = {
+      description: editDescription.trim() || null,
+    };
+    if (canEditSchedule) {
+      payload.start_at = editStartAt ? new Date(editStartAt).toISOString() : null;
+      payload.registration_close_at = editRegCloseAt
+        ? new Date(editRegCloseAt).toISOString()
+        : null;
+    }
+    setSavingEditInfo(true);
+    try {
+      await runAction(async () => {
+        await apiFetch(`/api/tournaments/${tournamentId}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+        setShowEditInfoModal(false);
+      }, canEditSchedule ? "Info dan jadwal turnamen diperbarui." : "Deskripsi turnamen diperbarui.");
+    } finally {
+      setSavingEditInfo(false);
+    }
   }
 
   function openMetaForm(m: MatchOut) {
@@ -2164,8 +2233,23 @@ export default function TournamentDetailPage() {
       {activeTab === "info" ? (
         <div className="grid gap-6 lg:grid-cols-2">
           <div className="card space-y-3">
-            <h2 className="text-sm font-semibold text-[#F4F6F8]">Deskripsi Turnamen</h2>
-            <p className="text-sm leading-relaxed text-[#9A9FA8]">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[#F4F6F8]">Deskripsi Turnamen</h2>
+              {isCoOrganizerOrHigher &&
+              detail.status !== "finished" &&
+              detail.status !== "cancelled" ? (
+                <button
+                  type="button"
+                  onClick={openEditInfoModal}
+                  aria-label="Edit info dan jadwal turnamen"
+                  title="Edit info & jadwal turnamen"
+                  className="btn-secondary inline-flex h-7 w-7 items-center justify-center p-0"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </div>
+            <p className="whitespace-pre-line text-sm leading-relaxed text-[#9A9FA8]">
               {detail.description || "Turnamen esports kompetitif BattleHub."}
             </p>
             <div className="border-t border-white/[0.06] pt-3 font-mono text-xs text-[#9A9FA8]">
@@ -2260,6 +2344,162 @@ export default function TournamentDetailPage() {
           </div>
         </div>
       ) : null}
+      {showEditInfoModal && isCoOrganizerOrHigher && detail.status !== "finished" && detail.status !== "cancelled" ? (
+        <ModalPortal onClose={() => setShowEditInfoModal(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit Info dan Jadwal Turnamen"
+            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            onMouseDown={(e) => e.target === e.currentTarget && setShowEditInfoModal(false)}
+          >
+            <form
+              onSubmit={handleSaveEditInfo}
+              className="card-elevated relative w-full max-w-lg space-y-4"
+            >
+              <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+                <div className="flex flex-wrap items-center gap-2 pr-6">
+                  <h2 className="text-sm font-semibold text-[#F4F6F8]">
+                    Edit Info &amp; Jadwal Turnamen
+                  </h2>
+                  {detail.status === "ongoing" ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-2 py-0.5 font-mono text-[10px] font-medium text-[#FDE68A]">
+                      <Lock className="h-2.5 w-2.5" />
+                      Jadwal terkunci
+                    </span>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEditInfoModal(false)}
+                  aria-label="Tutup popup edit turnamen"
+                  className="rounded-md p-1 text-[#9A9FA8] transition-colors hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {editInfoError ? (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-[#FF4655]/40 bg-[#FF4655]/10 px-3 py-2 text-xs text-[#FF858F]"
+                >
+                  {editInfoError}
+                </div>
+              ) : null}
+
+              <label className="block space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[#CBD2DC]">
+                    Deskripsi Singkat Turnamen
+                  </span>
+                  <span className="font-mono text-[10px] tabular-nums text-[#636A75]">
+                    {editDescription.length}/120
+                  </span>
+                </div>
+                <textarea
+                  rows={3}
+                  maxLength={120}
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  placeholder="Ringkasan singkat turnamen (maks. 120 karakter)..."
+                  className="input-field text-xs leading-relaxed"
+                />
+              </label>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="edit-start-at"
+                      className="text-xs font-medium text-[#CBD2DC]"
+                    >
+                      Jadwal Mulai
+                    </label>
+                    {detail.status !== "ongoing" && editStartAt ? (
+                      <button
+                        type="button"
+                        onClick={() => setEditStartAt("")}
+                        className="text-[11px] text-[#9A9FA8] hover:text-[#F4F6F8]"
+                      >
+                        Kosongkan
+                      </button>
+                    ) : null}
+                  </div>
+                  <input
+                    id="edit-start-at"
+                    type="datetime-local"
+                    disabled={detail.status === "ongoing"}
+                    value={editStartAt}
+                    onChange={(e) => {
+                      setEditStartAt(e.target.value);
+                      setEditInfoError(null);
+                    }}
+                    className="input-field font-mono text-xs disabled:cursor-not-allowed disabled:opacity-55"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="edit-reg-close-at"
+                      className="text-xs font-medium text-[#CBD2DC]"
+                    >
+                      Batas Tutup Pendaftaran
+                    </label>
+                    {detail.status !== "ongoing" && editRegCloseAt ? (
+                      <button
+                        type="button"
+                        onClick={() => setEditRegCloseAt("")}
+                        className="text-[11px] text-[#9A9FA8] hover:text-[#F4F6F8]"
+                      >
+                        Kosongkan
+                      </button>
+                    ) : null}
+                  </div>
+                  <input
+                    id="edit-reg-close-at"
+                    type="datetime-local"
+                    disabled={detail.status === "ongoing"}
+                    value={editRegCloseAt}
+                    onChange={(e) => {
+                      setEditRegCloseAt(e.target.value);
+                      setEditInfoError(null);
+                    }}
+                    className="input-field font-mono text-xs disabled:cursor-not-allowed disabled:opacity-55"
+                  />
+                </div>
+              </div>
+
+              {detail.status === "ongoing" ? (
+                <p className="text-[11px] text-[#9A9FA8]">
+                  Jadwal mulai dan tutup pendaftaran tidak dapat diubah setelah turnamen
+                  berlangsung (Live). Deskripsi turnamen tetap dapat diperbarui.
+                </p>
+              ) : null}
+
+              <div className="flex items-center justify-end gap-2 border-t border-white/[0.07] pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowEditInfoModal(false)}
+                  className="btn-secondary h-9 px-4 text-xs"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEditInfo}
+                  className="btn-primary h-9 px-4 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {savingEditInfo ? "Menyimpan..." : "Simpan"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </ModalPortal>
+      ) : null}
+
       {selectedTeamModalId != null ? (
         <TeamModal
           id={selectedTeamModalId}

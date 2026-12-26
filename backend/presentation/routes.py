@@ -257,10 +257,30 @@ def get_tournament(tournament_id: int,
 @router.patch("/tournaments/{tournament_id}", response_model=TournamentOut, tags=["Tournaments"])
 def update_tournament(tournament_id: int, body: TournamentUpdate, request: Request,
                       user: User = Depends(get_current_user),
-                      svc: TournamentService = Depends(get_tournament_service)):
+                      svc: TournamentService = Depends(get_tournament_service),
+                      publisher: IEventPublisher = Depends(get_publisher)):
+    existing = svc.get_tournament(tournament_id)
+    before = {
+        "description": existing.description,
+        "start_at": existing.start_at.isoformat() if existing.start_at else None,
+        "registration_close_at": (
+            existing.registration_close_at.isoformat() if existing.registration_close_at else None
+        ),
+    }
     t = svc.update_tournament(tournament_id, user.id, body.model_dump(exclude_unset=True))
+    after = {
+        "description": t.description,
+        "start_at": t.start_at.isoformat() if t.start_at else None,
+        "registration_close_at": (
+            t.registration_close_at.isoformat() if t.registration_close_at else None
+        ),
+    }
     _label(request, f"UPDATE_TOURNAMENT tournament={t.id}")
-    _audit_details(request, _with_admin_override({}, user, t.organizer_id))
+    _audit_details(
+        request,
+        _with_admin_override({"old_value": before, "new_value": after}, user, t.organizer_id),
+    )
+    _emit(publisher, t.id, "tournament_updated")
     return t
 
 
@@ -482,6 +502,7 @@ _MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
 _EVIDENCE_DIR = Path(__file__).resolve().parent.parent / "uploads" / "evidence"
 _POSTS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "posts"
 _AVATARS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "avatars"
+_BANNERS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "banners"
 _TEAM_LOGOS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "teams"
 _CHAT_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "chat"
 
@@ -1108,6 +1129,18 @@ def upsert_my_game_account(game_id: int, body: UserGameAccountUpsert,
     return svc.upsert_game_account(user.id, game_id, body.in_game_id, server_id=body.server_id)
 
 
+@router.delete("/users/me/game-accounts/{game_id}", status_code=204, tags=["Social"])
+def delete_my_game_account(
+    game_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    svc: SocialService = Depends(get_social_service),
+):
+    svc.delete_game_account(user.id, game_id)
+    _label(request, f"DELETE_GAME_ACCOUNT user={user.id} game={game_id}")
+    return Response(status_code=204)
+
+
 @router.post("/users/me/avatar", status_code=200, tags=["Social"])
 async def upload_my_avatar(
     request: Request,
@@ -1142,6 +1175,43 @@ def delete_my_avatar(
 ):
     svc.update_my_profile(user.id, {"avatar_url": None})
     _label(request, f"DELETE_AVATAR user={user.id}")
+    return Response(status_code=204)
+
+
+@router.post("/users/me/banner", status_code=200, tags=["Social"])
+async def upload_my_banner(
+    request: Request,
+    user: User = Depends(get_current_user),
+    svc: SocialService = Depends(get_social_service),
+):
+    content_type = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    ext = _ALLOWED_IMAGE_EXT.get(content_type)
+    if not ext:
+        raise InvalidInputError("Format banner harus PNG, JPG, WEBP, atau GIF")
+    content = await request.body()
+    if not content:
+        raise InvalidInputError("File gambar kosong")
+    if len(content) > _MAX_EVIDENCE_BYTES:
+        raise InvalidInputError("Ukuran banner maksimal 5 MB")
+    if not _has_valid_magic_bytes(content, content_type):
+        raise InvalidInputError("Isi file gambar tidak valid")
+    _BANNERS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"b{user.id}_{uuid.uuid4().hex}{ext}"
+    (_BANNERS_UPLOAD_DIR / filename).write_bytes(content)
+    banner_url = f"/uploads/banners/{filename}"
+    svc.update_my_profile(user.id, {"banner_url": banner_url})
+    _label(request, f"UPLOAD_BANNER user={user.id}")
+    return {"banner_url": banner_url}
+
+
+@router.delete("/users/me/banner", status_code=204, tags=["Social"])
+def delete_my_banner(
+    request: Request,
+    user: User = Depends(get_current_user),
+    svc: SocialService = Depends(get_social_service),
+):
+    svc.update_my_profile(user.id, {"banner_url": None})
+    _label(request, f"DELETE_BANNER user={user.id}")
     return Response(status_code=204)
 
 

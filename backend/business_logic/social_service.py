@@ -7,7 +7,7 @@ from business_logic.exceptions import (
     NotFoundError,
     PermissionDeniedError,
 )
-from business_logic.notifier import INotifier
+from business_logic.notifier import INotifier, send_notification
 from sqlalchemy import select
 from models import ContentReport, Follow, Post, PostComment, PostLike, UserGameAccount, UserProfile
 
@@ -17,6 +17,7 @@ _TAGGED_USER_RE = re.compile(r"\[\[user:(\d+):[^\]]+\]\]")
 
 _POSTS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "posts"
 _AVATARS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "avatars"
+_BANNERS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "banners"
 
 
 def _delete_local_file(url: str | None, prefix: str, folder: Path) -> None:
@@ -35,6 +36,10 @@ def _delete_local_post_image(image_url: str | None) -> None:
 
 def _delete_local_avatar(avatar_url: str | None) -> None:
     _delete_local_file(avatar_url, "/uploads/avatars/", _AVATARS_UPLOAD_DIR)
+
+
+def _delete_local_banner(banner_url: str | None) -> None:
+    _delete_local_file(banner_url, "/uploads/banners/", _BANNERS_UPLOAD_DIR)
 
 
 class SocialService:
@@ -154,6 +159,7 @@ class SocialService:
             "display_name": profile.display_name if profile else None,
             "bio": profile.bio if profile else None,
             "avatar_url": profile.avatar_url if profile else None,
+            "banner_url": profile.banner_url if profile else None,
             "favorite_game_id": profile.favorite_game_id if profile else None,
             "favorite_game_name": fav_game_name,
             "followers_count": self.social_repo.count_followers(user.id),
@@ -176,12 +182,15 @@ class SocialService:
         if profile is None:
             profile = self.social_repo.add(UserProfile(user_id=user_id))
         old_avatar_url = profile.avatar_url if "avatar_url" in changes else None
-        for field in ("display_name", "bio", "avatar_url", "favorite_game_id"):
+        old_banner_url = profile.banner_url if "banner_url" in changes else None
+        for field in ("display_name", "bio", "avatar_url", "banner_url", "favorite_game_id"):
             if field in changes:
                 setattr(profile, field, changes[field])
         self.social_repo.commit()
         if "avatar_url" in changes and old_avatar_url and old_avatar_url != profile.avatar_url:
             _delete_local_avatar(old_avatar_url)
+        if "banner_url" in changes and old_banner_url and old_banner_url != profile.banner_url:
+            _delete_local_banner(old_banner_url)
         return self.get_profile(user_id)
 
     # ---------- follow ----------
@@ -194,7 +203,12 @@ class SocialService:
             raise BusinessRuleError("Kamu sudah mengikuti pengguna ini")
         row = self.social_repo.add(Follow(follower_id=actor_id, following_id=target_user_id))
         self.social_repo.commit()
-        self.notifier.notify(target_user_id, f"{actor.username} mulai mengikuti kamu")
+        send_notification(
+            self.notifier,
+            target_user_id,
+            f"{actor.username} mulai mengikuti kamu",
+            target_url=f"/profile/{actor.id}",
+        )
         return {
             "follower_id": row.follower_id,
             "following_id": row.following_id,
@@ -270,7 +284,12 @@ class SocialService:
         tagged_ids = {int(uid) for uid in _TAGGED_USER_RE.findall(content)} - {author_id}
         for uid in tagged_ids:
             if self.user_repo.get_user(uid) is not None:
-                self.notifier.notify(uid, f"{author.username} menandai kamu di sebuah postingan")
+                send_notification(
+                    self.notifier,
+                    uid,
+                    f"{author.username} menandai kamu di sebuah postingan",
+                    target_url=f"/social#post-{post.id}",
+                )
         return self._post_to_dict(post, viewer_id=author_id)
 
     def list_posts(
@@ -379,7 +398,12 @@ class SocialService:
         )
         self.social_repo.commit()
         if author_id != post.author_id:
-            self.notifier.notify(post.author_id, f"{author.username} mengomentari post kamu")
+            send_notification(
+                self.notifier,
+                post.author_id,
+                f"{author.username} mengomentari post kamu",
+                target_url=f"/social#post-{post.id}",
+            )
         return self._comment_to_dict(comment)
 
     def update_comment(self, post_id: int, comment_id: int, actor_id: int, content: str) -> dict:
@@ -422,7 +446,12 @@ class SocialService:
         self.social_repo.add(PostLike(post_id=post.id, user_id=user_id))
         self.social_repo.commit()
         if user_id != post.author_id:
-            self.notifier.notify(post.author_id, f"{actor.username} menyukai post kamu")
+            send_notification(
+                self.notifier,
+                post.author_id,
+                f"{actor.username} menyukai post kamu",
+                target_url=f"/social#post-{post.id}",
+            )
         return {
             "post_id": post.id,
             "likes_count": self.social_repo.count_likes(post.id),
@@ -486,6 +515,14 @@ class SocialService:
             "server_id": acc.server_id,
             "updated_at": acc.updated_at,
         }
+
+    def delete_game_account(self, user_id: int, game_id: int) -> None:
+        self._require_user(user_id)
+        acc = self.social_repo.get_user_game_account(user_id, game_id)
+        if acc is None:
+            raise NotFoundError("Akun game tidak ditemukan")
+        self.social_repo.delete(acc)
+        self.social_repo.commit()
 
     # ---------- content reports (E5) ----------
     @staticmethod
@@ -552,9 +589,11 @@ class SocialService:
         }.get(target_type, target_type)
         for aid in admin_ids:
             if aid != reporter_id:
-                self.notifier.notify(
+                send_notification(
+                    self.notifier,
                     aid,
                     f"{reporter.username} melaporkan {target_label} #{target_id}: {reason_clean[:80]}",
+                    target_url="/dashboard",
                 )
         return self._report_to_dict(report, reporter_username=reporter.username)
 

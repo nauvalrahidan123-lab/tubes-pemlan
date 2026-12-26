@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, LogOut, Menu, Search, User, X } from "lucide-react";
+import { Bell, LogOut, Menu, Moon, Search, Sun, User, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useTheme } from "@/lib/theme";
 import { createBattleHubSocket } from "@/lib/ws";
 import type { GlobalSearchOut, NotificationOut } from "@/lib/types";
 import { BattleHubLogo } from "@/components/BattleHubLogo";
@@ -21,7 +22,13 @@ const PRIMARY_LINKS = [
 export function Navbar() {
   const pathname = usePathname();
   const { user, token, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const [unreadCount, setUnreadCount] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -101,11 +108,7 @@ export function Navbar() {
   return (
     <header className="pointer-events-none sticky top-3 z-50 px-4 sm:px-6 lg:px-8">
       <div
-        className="pointer-events-auto relative mx-auto flex h-[52px] max-w-[1180px] items-center justify-between gap-3 rounded-full border border-white/[0.15] bg-[#0B0D14]/65 px-3 pl-4 backdrop-blur-2xl backdrop-saturate-150"
-        style={{
-          boxShadow:
-            "inset 0 1px 0 rgba(255,255,255,0.24), 0 16px 40px -12px rgba(0,0,0,0.75)",
-        }}
+        className="navbar-pill pointer-events-auto relative mx-auto flex h-[52px] max-w-[1180px] items-center justify-between gap-3 rounded-full border border-white/[0.15] bg-[#0B0D14]/65 px-3 pl-4 backdrop-blur-2xl backdrop-saturate-150"
       >
         {/* Brand */}
         <Link href="/" className="shrink-0">
@@ -144,6 +147,19 @@ export function Navbar() {
 
         {/* Right Actions */}
         <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.14] bg-white/[0.05] text-[#CBD2DC] transition-colors hover:border-white/[0.24] hover:text-white"
+            aria-label={mounted && theme === "light" ? "Ganti ke Dark Mode" : "Ganti ke Light Mode"}
+            title={mounted && theme === "light" ? "Ganti ke Dark Mode" : "Ganti ke Light Mode"}
+          >
+            {mounted && theme === "light" ? (
+              <Moon className="h-3.5 w-3.5" />
+            ) : (
+              <Sun className="h-3.5 w-3.5" />
+            )}
+          </button>
           <button
             type="button"
             onClick={() => setSearchOpen((v) => !v)}
@@ -189,8 +205,7 @@ export function Navbar() {
           ) : (
             <Link
               href="/auth/login"
-              className="hidden h-8 items-center justify-center whitespace-nowrap rounded-full bg-white px-4 text-xs font-semibold text-[#050608] transition-all hover:bg-[#F4F6F8] md:inline-flex"
-              style={{ boxShadow: "inset 0 1px 0 #FFFFFF, 0 6px 20px -6px rgba(255,255,255,0.45)" }}
+              className="navbar-login-btn hidden h-8 items-center justify-center whitespace-nowrap rounded-full bg-white px-4 text-xs font-semibold text-[#050608] transition-all hover:bg-[#F4F6F8] md:inline-flex"
             >
               Masuk
             </Link>

@@ -63,7 +63,7 @@ export default async function HomePage() {
         {/* Subtle Arena Backdrop */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-30"
+          className="hero-banner-backdrop pointer-events-none absolute inset-0"
           style={{
             maskImage:
               "linear-gradient(to left, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.3) 55%, transparent 90%)",

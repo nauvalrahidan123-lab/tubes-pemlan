@@ -14,18 +14,14 @@ export function GameBadge({
   return (
     <div
       title={name || "BattleHub"}
-      className={`flex shrink-0 items-center justify-center overflow-hidden rounded-lg border backdrop-blur-md ${dim} ${theme.borderClass} ${theme.bgTintClass}`}
-      style={{
-        boxShadow:
-          "inset 0 1px 0 rgba(255,255,255,0.22), 0 6px 18px -6px rgba(0,0,0,0.65)",
-      }}
+      className={`game-badge-shell flex shrink-0 items-center justify-center overflow-hidden rounded-lg border backdrop-blur-md ${dim} ${theme.borderClass} ${theme.bgTintClass}`}
     >
       {theme.logoSrc ? (
         <img
           src={theme.logoSrc}
           alt={name || theme.monogram}
           className={`h-full w-full object-contain p-1.5 ${
-            theme.invertLogo ? "brightness-0 invert" : ""
+            theme.invertLogo ? "game-logo-invert" : ""
           }`}
         />
       ) : (

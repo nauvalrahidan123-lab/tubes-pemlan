@@ -168,36 +168,78 @@ export function exportBracketToPng(params: {
 
   ctx.scale(scale, scale);
 
+  const isLight =
+    typeof document !== "undefined" && document.documentElement.classList.contains("light");
+  const palette = isLight
+    ? {
+        bg: "#F8FAFC",
+        gradMid: "rgba(15, 23, 42, 0.03)",
+        title: "#0F172A",
+        muted: "#475569",
+        brand: "#334155",
+        divider: "rgba(15, 23, 42, 0.09)",
+        cardBg: "#FFFFFF",
+        cardBorder: "rgba(15, 23, 42, 0.12)",
+        winBg: "rgba(16, 185, 129, 0.08)",
+        winBar: "#059669",
+        scoreBg: "rgba(15, 23, 42, 0.05)",
+        winScoreBg: "#F97316",
+        winName: "#0F172A",
+        loseName: "#64748B",
+        defaultName: "#1E293B",
+        loseScore: "#475569",
+        connector: "rgba(15, 23, 42, 0.22)",
+      }
+    : {
+        bg: "#07090E",
+        gradMid: "rgba(255, 255, 255, 0.04)",
+        title: "#F4F6F8",
+        muted: "#9A9FA8",
+        brand: "#CBD2DC",
+        divider: "rgba(255, 255, 255, 0.08)",
+        cardBg: "#12151E",
+        cardBorder: "rgba(255, 255, 255, 0.12)",
+        winBg: "rgba(255, 255, 255, 0.05)",
+        winBar: "#34D399",
+        scoreBg: "rgba(255, 255, 255, 0.05)",
+        winScoreBg: "#F97316",
+        winName: "#FFFFFF",
+        loseName: "#8C94A2",
+        defaultName: "#E2E8F0",
+        loseScore: "#9CA3AF",
+        connector: "rgba(255, 255, 255, 0.16)",
+      };
+
   // Background
-  ctx.fillStyle = "#07090E";
+  ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, totalW, totalH);
 
   // Subtle top accent gradient
   const grad = ctx.createLinearGradient(0, 0, totalW, 0);
   grad.addColorStop(0, "rgba(255, 70, 85, 0.14)");
-  grad.addColorStop(0.5, "rgba(255, 255, 255, 0.04)");
+  grad.addColorStop(0.5, palette.gradMid);
   grad.addColorStop(1, "rgba(6, 182, 212, 0.08)");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, totalW, 74);
 
   // Header
-  ctx.fillStyle = "#F4F6F8";
+  ctx.fillStyle = palette.title;
   ctx.font = "700 22px system-ui, -apple-system, sans-serif";
   ctx.textBaseline = "middle";
   ctx.fillText(truncateText(ctx, tournamentName, totalW - 220), PAD_X, 32);
 
-  ctx.fillStyle = "#9A9FA8";
+  ctx.fillStyle = palette.muted;
   ctx.font = "500 12px ui-monospace, SFMono-Regular, monospace";
   ctx.fillText(formatTournamentFormat(format).toUpperCase(), PAD_X, 54);
 
   ctx.textAlign = "right";
-  ctx.fillStyle = "#CBD2DC";
+  ctx.fillStyle = palette.brand;
   ctx.font = "700 13px system-ui, -apple-system, sans-serif";
   ctx.fillText("BattleHub", totalW - PAD_X, 40);
   ctx.textAlign = "left";
 
   // Hairline below header
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+  ctx.strokeStyle = palette.divider;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(PAD_X, 74);
@@ -208,7 +250,7 @@ export function exportBracketToPng(params: {
 
   stages.forEach((stage, sIdx) => {
     if (stage.title) {
-      ctx.fillStyle = "#F4F6F8";
+      ctx.fillStyle = palette.title;
       ctx.font = "700 15px system-ui, -apple-system, sans-serif";
       ctx.fillText(stage.title, PAD_X, cursorY + 12);
       cursorY += 34;
@@ -223,7 +265,7 @@ export function exportBracketToPng(params: {
       const x = PAD_X + colIdx * (CARD_W + COL_GAP);
 
       // Round header
-      ctx.fillStyle = "#9A9FA8";
+      ctx.fillStyle = palette.muted;
       ctx.font = "600 11px ui-monospace, SFMono-Regular, monospace";
       const rLabel =
         stage.title === "Grand Final"
@@ -233,7 +275,7 @@ export function exportBracketToPng(params: {
             : `ROUND ${roundGroup.round}`;
       ctx.fillText(rLabel, x, cursorY + 8);
 
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+      ctx.strokeStyle = palette.divider;
       ctx.beginPath();
       ctx.moveTo(x, cursorY + 18);
       ctx.lineTo(x + CARD_W, cursorY + 18);
@@ -249,9 +291,9 @@ export function exportBracketToPng(params: {
 
         // Card container
         roundRect(ctx, x, y, CARD_W, CARD_H, 10);
-        ctx.fillStyle = "#12151E";
+        ctx.fillStyle = palette.cardBg;
         ctx.fill();
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
+        ctx.strokeStyle = palette.cardBorder;
         ctx.lineWidth = 1;
         ctx.stroke();
 
@@ -264,26 +306,26 @@ export function exportBracketToPng(params: {
 
         // Winner row subtle tint + left green bar
         if (slot.p1Win) {
-          ctx.fillStyle = "rgba(255, 255, 255, 0.05)";
+          ctx.fillStyle = palette.winBg;
           ctx.fillRect(x, y, CARD_W - SCORE_W, halfH);
-          ctx.fillStyle = "#34D399";
+          ctx.fillStyle = palette.winBar;
           ctx.fillRect(x, y, 3, halfH);
         }
         if (slot.p2Win) {
-          ctx.fillStyle = "rgba(255, 255, 255, 0.05)";
+          ctx.fillStyle = palette.winBg;
           ctx.fillRect(x, y + halfH, CARD_W - SCORE_W, halfH);
-          ctx.fillStyle = "#34D399";
+          ctx.fillStyle = palette.winBar;
           ctx.fillRect(x, y + halfH, 3, halfH);
         }
 
         // Score boxes
-        ctx.fillStyle = slot.p1Win ? "#F97316" : "rgba(255, 255, 255, 0.05)";
+        ctx.fillStyle = slot.p1Win ? palette.winScoreBg : palette.scoreBg;
         ctx.fillRect(x + CARD_W - SCORE_W, y, SCORE_W, halfH);
-        ctx.fillStyle = slot.p2Win ? "#F97316" : "rgba(255, 255, 255, 0.05)";
+        ctx.fillStyle = slot.p2Win ? palette.winScoreBg : palette.scoreBg;
         ctx.fillRect(x + CARD_W - SCORE_W, y + halfH, SCORE_W, halfH);
 
         // Dividers
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+        ctx.strokeStyle = palette.divider;
         ctx.beginPath();
         ctx.moveTo(x, y + halfH);
         ctx.lineTo(x + CARD_W, y + halfH);
@@ -294,19 +336,19 @@ export function exportBracketToPng(params: {
         // Names
         ctx.textBaseline = "middle";
         ctx.font = `${slot.p1Win ? "600" : "400"} 12px system-ui, -apple-system, sans-serif`;
-        ctx.fillStyle = slot.p1Win ? "#FFFFFF" : slot.p2Win ? "#8C94A2" : "#E2E8F0";
+        ctx.fillStyle = slot.p1Win ? palette.winName : slot.p2Win ? palette.loseName : palette.defaultName;
         ctx.fillText(truncateText(ctx, slot.p1, nameW), x + 12, y + halfH / 2);
 
         ctx.font = `${slot.p2Win ? "600" : "400"} 12px system-ui, -apple-system, sans-serif`;
-        ctx.fillStyle = slot.p2Win ? "#FFFFFF" : slot.p1Win ? "#8C94A2" : "#E2E8F0";
+        ctx.fillStyle = slot.p2Win ? palette.winName : slot.p1Win ? palette.loseName : palette.defaultName;
         ctx.fillText(truncateText(ctx, slot.p2, nameW), x + 12, y + halfH + halfH / 2);
 
         // Scores
         ctx.textAlign = "center";
         ctx.font = "600 12px ui-monospace, SFMono-Regular, monospace";
-        ctx.fillStyle = slot.p1Win ? "#FFFFFF" : "#9CA3AF";
+        ctx.fillStyle = slot.p1Win ? "#FFFFFF" : palette.loseScore;
         ctx.fillText(slot.s1, x + CARD_W - SCORE_W / 2, y + halfH / 2);
-        ctx.fillStyle = slot.p2Win ? "#FFFFFF" : "#9CA3AF";
+        ctx.fillStyle = slot.p2Win ? "#FFFFFF" : palette.loseScore;
         ctx.fillText(slot.s2, x + CARD_W - SCORE_W / 2, y + halfH + halfH / 2);
         ctx.textAlign = "left";
 
@@ -318,7 +360,7 @@ export function exportBracketToPng(params: {
     });
 
     // Connector lines between adjacent rounds
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+    ctx.strokeStyle = palette.connector;
     ctx.lineWidth = 1.5;
     for (let c = 0; c < colCenters.length - 1; c++) {
       const curr = colCenters[c];

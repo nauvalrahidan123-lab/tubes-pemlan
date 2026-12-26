@@ -45,7 +45,7 @@ export function GameBackdropLayer() {
         className="absolute inset-0 opacity-[0.35]"
         style={{
           backgroundImage:
-            "linear-gradient(to right, rgba(255,255,255,0.032) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.032) 1px, transparent 1px)",
+            "linear-gradient(to right, var(--backdrop-grid) 1px, transparent 1px), linear-gradient(to bottom, var(--backdrop-grid) 1px, transparent 1px)",
           backgroundSize: "52px 52px",
           maskImage:
             "radial-gradient(ellipse 90% 85% at 50% 45%, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.92) 80%)",
@@ -58,8 +58,7 @@ export function GameBackdropLayer() {
       <div
         className="absolute inset-0"
         style={{
-          background:
-            "radial-gradient(620px circle at 12% 32%, rgba(255, 70, 85, 0.085), transparent 65%), radial-gradient(600px circle at 88% 30%, rgba(168, 85, 247, 0.08), transparent 65%), radial-gradient(760px circle at 50% 95%, rgba(6, 182, 212, 0.065), transparent 65%)",
+          background: "var(--backdrop-glow)",
         }}
       />
 
@@ -73,7 +72,7 @@ export function GameBackdropLayer() {
           <img
             src={g.src}
             alt=""
-            className={`h-full w-full object-contain ${g.invert ? "brightness-0 invert" : ""}`}
+            className={`h-full w-full object-contain ${g.invert ? "game-logo-invert" : ""}`}
           />
         </div>
       ))}

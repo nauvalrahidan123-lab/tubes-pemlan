@@ -7,6 +7,7 @@ import { HeroArenaWorkspace } from "@/components/HeroArenaWorkspace";
 import { PublicTournamentBoard } from "@/components/PublicTournamentBoard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatTournamentFormat, getGameMonogram, getGameTheme } from "@/lib/format";
+import { THEME_STORAGE_KEY, ThemeProvider, useTheme } from "@/lib/theme";
 
 vi.mock("next/link", () => ({
   default: ({
@@ -480,5 +481,40 @@ describe("Komponen & Formatter Obsidian Precision", () => {
 
     expect(screen.getByRole("link", { name: "solo_satu" })).toHaveAttribute("href", "/profile/42");
     expect(screen.getByRole("link", { name: "solo_dua" })).toHaveAttribute("href", "/profile/43");
+  });
+
+  it("mengganti tema dark/light dan menyimpan preferensi di localStorage", () => {
+    window.localStorage.removeItem(THEME_STORAGE_KEY);
+    document.documentElement.classList.remove("light", "dark");
+
+    function ThemeConsumer() {
+      const { theme, toggleTheme } = useTheme();
+      return (
+        <button type="button" onClick={toggleTheme}>
+          Tema: {theme}
+        </button>
+      );
+    }
+
+    render(
+      <ThemeProvider>
+        <ThemeConsumer />
+      </ThemeProvider>
+    );
+
+    const btn = screen.getByRole("button", { name: "Tema: dark" });
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(document.documentElement.classList.contains("light")).toBe(false);
+
+    fireEvent.click(btn);
+    expect(screen.getByRole("button", { name: "Tema: light" })).toBeInTheDocument();
+    expect(document.documentElement.classList.contains("light")).toBe(true);
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("light");
+
+    fireEvent.click(screen.getByRole("button", { name: "Tema: light" }));
+    expect(screen.getByRole("button", { name: "Tema: dark" })).toBeInTheDocument();
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
   });
 });

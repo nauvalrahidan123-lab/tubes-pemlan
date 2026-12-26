@@ -16,6 +16,7 @@ export function BattleHubLogo({
   return (
     <span className={`inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap ${className}`}>
       <span
+        data-theme-keep-dark="true"
         className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/[0.22] bg-[#07080A] ${dim}`}
         style={{
           boxShadow:

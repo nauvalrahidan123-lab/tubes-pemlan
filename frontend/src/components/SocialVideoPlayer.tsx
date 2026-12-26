@@ -120,6 +120,7 @@ export function SocialVideoPlayer({ src }: { src: string }) {
   return (
     <div
       ref={containerRef}
+      data-theme-keep-dark="true"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       className="group relative mx-auto overflow-hidden rounded-xl border border-white/[0.08] bg-black"

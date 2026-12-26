@@ -13,7 +13,7 @@ export function SpotlightCard({
   children,
   className = "",
   reticles = false,
-  spotlightColor = "rgba(255, 255, 255, 0.11)",
+  spotlightColor = "var(--spotlight-color)",
 }: SpotlightCardProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number; active: boolean }>({
@@ -33,13 +33,7 @@ export function SpotlightCard({
       ref={ref}
       onMouseMove={handleMouseMove}
       onMouseLeave={() => setPos((p) => ({ ...p, active: false }))}
-      className={`relative overflow-hidden rounded-xl border border-white/[0.14] backdrop-blur-2xl backdrop-saturate-150 transition-colors duration-200 hover:border-white/[0.24] ${className}`}
-      style={{
-        background:
-          "linear-gradient(145deg, rgba(255,255,255,0.08) 0%, rgba(16,20,28,0.52) 48%, rgba(9,11,16,0.68) 100%)",
-        boxShadow:
-          "inset 0 1px 0 0 rgba(255,255,255,0.22), inset 0 0 24px rgba(255,255,255,0.025), 0 18px 40px -14px rgba(0,0,0,0.65)",
-      }}
+      className={`spotlight-card relative overflow-hidden rounded-xl border border-white/[0.14] backdrop-blur-2xl backdrop-saturate-150 transition-colors duration-200 hover:border-white/[0.24] ${className}`}
     >
       {/* Pointer-tracking radial spotlight */}
       <div

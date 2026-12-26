@@ -62,7 +62,7 @@ export function BracketConnectors({
         <path
           key={line.d}
           d={line.d}
-          stroke={line.done ? "rgba(52, 211, 153, 0.55)" : "rgba(255, 255, 255, 0.18)"}
+          stroke={line.done ? "var(--bracket-line-done)" : "var(--bracket-line)"}
           strokeWidth="1.5"
         />
       ))}

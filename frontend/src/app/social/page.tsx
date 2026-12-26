@@ -1956,6 +1956,7 @@ export default function SocialFeedPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Pratinjau gambar penuh"
+          data-theme-keep-dark="true"
           onClick={() => setLightboxImage(null)}
           className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
         >

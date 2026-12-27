@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 import hmac
+import threading
+import time
 
 from business_logic.anti_abuse import AntiAbusePolicy
 from business_logic.exceptions import (
@@ -25,6 +27,11 @@ ALLOWED_TRANSITIONS = {
     "finished": set(),
     "cancelled": set(),
 }
+
+
+_AUTO_CANCEL_LOCK = threading.Lock()
+_AUTO_CANCEL_LAST_RUN: dict[int, float] = {}
+_AUTO_CANCEL_THROTTLE_SECONDS = 60.0
 
 
 class TournamentService:
@@ -58,7 +65,19 @@ class TournamentService:
                     target_url="/tournaments",
                 )
 
-    def auto_cancel_expired_empty_tournaments(self) -> int:
+    def auto_cancel_expired_empty_tournaments(self, force: bool = False) -> int:
+        if not force:
+            try:
+                bind_key = id(self.repo.db.get_bind())
+            except Exception:
+                bind_key = 0
+            now_mono = time.monotonic()
+            with _AUTO_CANCEL_LOCK:
+                last = _AUTO_CANCEL_LAST_RUN.get(bind_key)
+                if last is not None and (now_mono - last) < _AUTO_CANCEL_THROTTLE_SECONDS:
+                    return 0
+                _AUTO_CANCEL_LAST_RUN[bind_key] = now_mono
+
         now = datetime.now(timezone.utc)
         expired = self.repo.list_expired_open_tournaments(now)
         cancelled_count = 0
@@ -84,6 +103,28 @@ class TournamentService:
                         f"Turnamen '{t.name}' dibatalkan otomatis karena peserta tidak mencukupi saat jadwal mulai.",
                     )
         return cancelled_count
+
+    def _auto_cancel_single_if_expired(self, t: Tournament) -> None:
+        if t.status != "open" or t.start_at is None:
+            return
+        if self._as_utc(t.start_at) > datetime.now(timezone.utc):
+            return
+        if self.repo.count_approved_registrations(t.id) >= 2:
+            return
+        regs = list(self.repo.list_registrations(t.id))
+        t.status = "cancelled"
+        self.repo.commit()
+        send_notification(
+            self.notifier,
+            t.organizer_id,
+            f"Turnamen '{t.name}' dibatalkan otomatis karena melewati jadwal mulai dengan peserta kurang dari 2.",
+            target_url=f"/tournaments/{t.id}",
+        )
+        for reg in regs:
+            self._notify_registration(
+                reg,
+                f"Turnamen '{t.name}' dibatalkan otomatis karena peserta tidak mencukupi saat jadwal mulai.",
+            )
 
     @staticmethod
     def _as_utc(dt: datetime) -> datetime:
@@ -1376,8 +1417,9 @@ class TournamentService:
     
     # ---------- query ----------
     def get_tournament(self, tournament_id: int) -> Tournament:
-        self.auto_cancel_expired_empty_tournaments()
-        return self._get_tournament(tournament_id)
+        t = self._get_tournament(tournament_id)
+        self._auto_cancel_single_if_expired(t)
+        return t
 
     def list_tournaments(
         self,
@@ -1388,7 +1430,7 @@ class TournamentService:
         offset: int = 0,
         viewer=None,
     ):
-        self.auto_cancel_expired_empty_tournaments()
+        self.auto_cancel_expired_empty_tournaments(force=False)
         return self.repo.list_tournaments(
             game_id=game_id, status=status, q=q, limit=limit, offset=offset,
             viewer_id=viewer.id if viewer else None,

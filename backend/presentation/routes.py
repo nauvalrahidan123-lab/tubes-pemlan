@@ -44,7 +44,7 @@ from schemas.api_schemas import (
     RegistrationCreate, ChatCreate, ChatMessageOut, ChatMuteCreate, ChatMuteOut, TeamCreate, TeamDetailOut,
     TeamGuestAdd, TeamGuestOut, TeamHistoryOut, TeamJoinByCodeRequest, TeamMemberAdd, TeamOut, TeamTransferLeaderRequest, TeamUpdate, TeamJoinRequestOut,
 )
-from security import SESSION_COOKIE_NAME, cookie_samesite, cookie_secure, session_expire_days
+from security import SESSION_COOKIE_NAME, cookie_samesite, cookie_secure, get_client_ip, session_expire_days
 from ai_evaluator.schemas import EvaluationResult
 from ai_evaluator.service import EvaluationService
 
@@ -64,7 +64,29 @@ def _audit_details(request: Request, details: dict) -> None:
     request.state.audit_details = details
     
 def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    return get_client_ip(request)
+
+
+async def _read_bounded_body(request: Request, max_bytes: int, label: str) -> bytes:
+    raw_len = (request.headers.get("content-length") or "").strip()
+    if raw_len:
+        try:
+            declared = int(raw_len)
+        except ValueError:
+            declared = -1
+        if declared > max_bytes:
+            mb = max_bytes // (1024 * 1024)
+            raise InvalidInputError(f"Ukuran {label} maksimal {mb} MB")
+
+    chunks = bytearray()
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        if len(chunks) + len(chunk) > max_bytes:
+            mb = max_bytes // (1024 * 1024)
+            raise InvalidInputError(f"Ukuran {label} maksimal {mb} MB")
+        chunks.extend(chunk)
+    return bytes(chunks)
 
 
 def _with_admin_override(details: dict, user: User, organizer_id: int | None) -> dict:
@@ -319,9 +341,30 @@ def trigger_auto_cancel_tournaments(
     _admin: User = Depends(require_roles("admin")),
     svc: TournamentService = Depends(get_tournament_service),
 ):
-    count = svc.auto_cancel_expired_empty_tournaments()
+    count = svc.auto_cancel_expired_empty_tournaments(force=True)
     _label(request, f"AUTO_CANCEL_TOURNAMENTS count={count}")
     return {"cancelled_count": count}
+
+
+@router.post("/admin/maintenance/cleanup", tags=["Admin"])
+def trigger_retention_cleanup(
+    request: Request,
+    session_retention_days: int = Query(default=30, ge=1, le=365),
+    audit_retention_days: int = Query(default=90, ge=1, le=730),
+    orphan_hours: int = Query(default=24, ge=1, le=720),
+    _admin: User = Depends(require_roles("admin")),
+    db=Depends(get_db),
+):
+    from business_logic.maintenance_service import run_retention_cleanup
+
+    result = run_retention_cleanup(
+        db,
+        session_retention_days=session_retention_days,
+        audit_retention_days=audit_retention_days,
+        orphan_hours=orphan_hours,
+    )
+    _label(request, f"RETENTION_CLEANUP sessions={result['deleted_sessions']} audit={result['deleted_audit_logs']}")
+    return result
 
 
 @router.get("/tournaments", response_model=list[TournamentOut], tags=["Tournaments"])
@@ -671,12 +714,15 @@ def upload_match_evidence(
     request: Request,
     user: User = Depends(get_current_user),
     svc: TournamentService = Depends(get_tournament_service),
+    limiter: IRateLimiter = Depends(get_rate_limiter),
 ):
+    limiter.check_and_record(f"upload_evidence:{user.id}", limit=20, window_seconds=600)
     svc.require_match_evidence_uploader(match_id, user.id)
     _EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
     saved_urls: list[str] = []
     for img in body.images:
-        ext = _ALLOWED_IMAGE_EXT.get(img.content_type.strip().lower())
+        content_type = img.content_type.strip().lower()
+        ext = _ALLOWED_IMAGE_EXT.get(content_type)
         if not ext:
             raise InvalidInputError("Format file bukti harus berupa gambar (PNG, JPG, WEBP, atau GIF)")
         raw_b64 = img.data_base64.strip()
@@ -690,6 +736,8 @@ def upload_match_evidence(
             raise InvalidInputError("File gambar bukti kosong")
         if len(content) > _MAX_EVIDENCE_BYTES:
             raise InvalidInputError("Ukuran setiap gambar bukti maksimal 5 MB")
+        if not _has_valid_magic_bytes(content, content_type):
+            raise InvalidInputError("Isi file gambar bukti tidak valid")
         filename = f"m{match_id}_{uuid.uuid4().hex}{ext}"
         (_EVIDENCE_DIR / filename).write_bytes(content)
         saved_urls.append(f"/uploads/evidence/{filename}")
@@ -938,7 +986,9 @@ def upload_chat_image(
     body: PostImageUploadRequest,
     request: Request,
     user: User = Depends(get_current_user),
+    limiter: IRateLimiter = Depends(get_rate_limiter),
 ):
+    limiter.check_and_record(f"upload_chat_image:{user.id}", limit=20, window_seconds=600)
     content_type = body.content_type.strip().lower()
     raw_b64 = body.data_base64.strip()
     ext = _ALLOWED_IMAGE_EXT.get(content_type)
@@ -954,6 +1004,8 @@ def upload_chat_image(
         raise InvalidInputError("File gambar kosong")
     if len(content) > _MAX_EVIDENCE_BYTES:
         raise InvalidInputError("Ukuran gambar maksimal 5 MB")
+    if not _has_valid_magic_bytes(content, content_type):
+        raise InvalidInputError("Isi file gambar tidak valid")
     _CHAT_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     filename = f"c{user.id}_{uuid.uuid4().hex}{ext}"
     (_CHAT_UPLOAD_DIR / filename).write_bytes(content)
@@ -1206,17 +1258,17 @@ async def upload_team_logo(
     request: Request,
     user: User = Depends(get_current_user),
     svc: TeamService = Depends(get_team_service),
+    limiter: IRateLimiter = Depends(get_rate_limiter),
 ):
+    limiter.check_and_record(f"upload_team_logo:{user.id}", limit=10, window_seconds=3600)
     svc.assert_can_manage_logo(team_id, user.id)
     content_type = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
     ext = _ALLOWED_IMAGE_EXT.get(content_type)
     if not ext:
         raise InvalidInputError("Format logo harus PNG, JPG, WEBP, atau GIF")
-    content = await request.body()
+    content = await _read_bounded_body(request, _MAX_EVIDENCE_BYTES, "logo")
     if not content:
         raise InvalidInputError("File gambar kosong")
-    if len(content) > _MAX_EVIDENCE_BYTES:
-        raise InvalidInputError("Ukuran logo maksimal 5 MB")
     if not _has_valid_magic_bytes(content, content_type):
         raise InvalidInputError("Isi file gambar tidak valid")
     _TEAM_LOGOS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -1337,16 +1389,16 @@ async def upload_my_avatar(
     request: Request,
     user: User = Depends(get_current_user),
     svc: SocialService = Depends(get_social_service),
+    limiter: IRateLimiter = Depends(get_rate_limiter),
 ):
+    limiter.check_and_record(f"upload_avatar:{user.id}", limit=10, window_seconds=3600)
     content_type = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
     ext = _ALLOWED_IMAGE_EXT.get(content_type)
     if not ext:
         raise InvalidInputError("Format foto harus PNG, JPG, WEBP, atau GIF")
-    content = await request.body()
+    content = await _read_bounded_body(request, _MAX_EVIDENCE_BYTES, "foto")
     if not content:
         raise InvalidInputError("File gambar kosong")
-    if len(content) > _MAX_EVIDENCE_BYTES:
-        raise InvalidInputError("Ukuran foto maksimal 5 MB")
     if not _has_valid_magic_bytes(content, content_type):
         raise InvalidInputError("Isi file gambar tidak valid")
     _AVATARS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -1374,16 +1426,16 @@ async def upload_my_banner(
     request: Request,
     user: User = Depends(get_current_user),
     svc: SocialService = Depends(get_social_service),
+    limiter: IRateLimiter = Depends(get_rate_limiter),
 ):
+    limiter.check_and_record(f"upload_banner:{user.id}", limit=10, window_seconds=3600)
     content_type = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
     ext = _ALLOWED_IMAGE_EXT.get(content_type)
     if not ext:
         raise InvalidInputError("Format banner harus PNG, JPG, WEBP, atau GIF")
-    content = await request.body()
+    content = await _read_bounded_body(request, _MAX_EVIDENCE_BYTES, "banner")
     if not content:
         raise InvalidInputError("File gambar kosong")
-    if len(content) > _MAX_EVIDENCE_BYTES:
-        raise InvalidInputError("Ukuran banner maksimal 5 MB")
     if not _has_valid_magic_bytes(content, content_type):
         raise InvalidInputError("Isi file gambar tidak valid")
     _BANNERS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -1486,7 +1538,9 @@ def upload_post_image(
     body: PostImageUploadRequest,
     request: Request,
     user: User = Depends(get_current_user),
+    limiter: IRateLimiter = Depends(get_rate_limiter),
 ):
+    limiter.check_and_record(f"upload_post_image:{user.id}", limit=15, window_seconds=600)
     content_type = body.content_type.strip().lower()
     raw_b64 = body.data_base64.strip()
     ext = _ALLOWED_IMAGE_EXT.get(content_type)
@@ -1523,16 +1577,16 @@ _MAX_VIDEO_BYTES = 30 * 1024 * 1024
 async def upload_post_video(
     request: Request,
     user: User = Depends(get_current_user),
+    limiter: IRateLimiter = Depends(get_rate_limiter),
 ):
+    limiter.check_and_record(f"upload_post_video:{user.id}", limit=5, window_seconds=600)
     content_type = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
     ext = _ALLOWED_VIDEO_EXT.get(content_type)
     if not ext:
         raise InvalidInputError("Format video harus MP4, WEBM, atau MOV")
-    content = await request.body()
+    content = await _read_bounded_body(request, _MAX_VIDEO_BYTES, "video")
     if not content:
         raise InvalidInputError("File video kosong")
-    if len(content) > _MAX_VIDEO_BYTES:
-        raise InvalidInputError("Ukuran video maksimal 30 MB")
     if not _has_valid_magic_bytes(content, content_type):
         raise InvalidInputError("Isi file video tidak valid")
     _POSTS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)

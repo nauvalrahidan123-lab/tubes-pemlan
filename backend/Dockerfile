@@ -8,11 +8,16 @@ WORKDIR /app
 COPY backend/requirements.txt /app/backend/requirements.txt
 RUN pip install --no-cache-dir -r /app/backend/requirements.txt
 
+RUN useradd --create-home --shell /usr/sbin/nologin appuser
+
 COPY backend /app/backend
 COPY database /app/database
 
+RUN mkdir -p /app/backend/uploads && chown -R appuser:appuser /app/backend/uploads
+
 WORKDIR /app/backend
+USER appuser
 
 EXPOSE 8000
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

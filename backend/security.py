@@ -1,4 +1,5 @@
 import hashlib
+import ipaddress
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -80,3 +81,30 @@ def decode_access_token_payload(token: str) -> tuple[int, int | None]:
 
 def decode_access_token(token: str) -> int:
     return decode_access_token_payload(token)[0]
+
+
+def trust_proxy_headers() -> bool:
+    raw = os.getenv("TRUST_PROXY_HEADERS")
+    if raw is not None:
+        return raw.lower() in ("1", "true", "yes")
+    if (os.getenv("FORWARDED_ALLOW_IPS") or "").strip():
+        return True
+    return os.getenv("APP_ENV", "development").lower() in ("prod", "production")
+
+
+def get_client_ip(request) -> str:
+    if trust_proxy_headers():
+        candidates = [
+            request.headers.get("cf-connecting-ip"),
+            (request.headers.get("x-forwarded-for") or "").split(",", 1)[0],
+            request.headers.get("x-real-ip"),
+        ]
+        for raw in candidates:
+            candidate = (raw or "").strip()
+            if not candidate:
+                continue
+            try:
+                return str(ipaddress.ip_address(candidate))[:45]
+            except ValueError:
+                continue
+    return (request.client.host if request.client else "unknown")[:45]

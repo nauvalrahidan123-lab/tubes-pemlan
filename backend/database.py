@@ -13,7 +13,18 @@ if not DATABASE_URL:
         "(mis. di file .env) sebelum menjalankan aplikasi."
     )
 
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+_engine_kwargs: dict = {"pool_pre_ping": True}
+if not DATABASE_URL.startswith("sqlite"):
+    _engine_kwargs.update(
+        {
+            "pool_size": max(1, int(os.getenv("DB_POOL_SIZE", "10"))),
+            "max_overflow": max(0, int(os.getenv("DB_MAX_OVERFLOW", "20"))),
+            "pool_recycle": max(60, int(os.getenv("DB_POOL_RECYCLE", "1800"))),
+            "pool_timeout": max(5, int(os.getenv("DB_POOL_TIMEOUT", "30"))),
+        }
+    )
+
+engine = create_engine(DATABASE_URL, **_engine_kwargs)
 SessionLocal = sessionmaker(bind=engine, autoflush=False)
 
 

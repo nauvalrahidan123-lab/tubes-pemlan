@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
       POSTGRES_DB: ${POSTGRES_DB:-battlehub}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -25,16 +25,34 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      APP_ENV: ${APP_ENV:-development}
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-battlehub}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-20}
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
       SECRET_TOKEN: ${SECRET_TOKEN:-change-me}
       WS_SERVER_URL: http://websocket-server:4000
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-change-me-internal-key}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-60}
+      SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-battlehub_session}
+      SESSION_EXPIRE_DAYS: ${SESSION_EXPIRE_DAYS:-7}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_SAMESITE: ${COOKIE_SAMESITE:-lax}
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      BATTLEHUB_STRICT_GUARDS: ${BATTLEHUB_STRICT_GUARDS:-true}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      EMAIL_VERIFICATION_RETURN_DEV_CODE: ${EMAIL_VERIFICATION_RETURN_DEV_CODE:-false}
       AI_EVALUATOR_MODE: ${AI_EVALUATOR_MODE:-normal}
       AI_SIMULATED_FAILURES: ${AI_SIMULATED_FAILURES:-2}
-    command: sh -c "alembic upgrade head && uvicorn main:app --host 0.0.0.0 --port 8000"
+    volumes:
+      - uploads_data:/app/backend/uploads
+    command: sh -c "alembic upgrade head && uvicorn main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=${FORWARDED_ALLOW_IPS:-127.0.0.1}"
     ports:
       - "8000:8000"
     healthcheck:
@@ -85,3 +103,4 @@ services:
 
 volumes:
   pgdata:
+  uploads_data:

@@ -2,6 +2,7 @@ import hmac
 import logging
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ai_evaluator.factory import build_primary_evaluator
 from ai_evaluator.fallback_evaluator import LocalRuleFallbackEvaluator
+from audit_log.log_entry import LogEntry
 from audit_log.memory_tracker import MemoryLogTracker
 from business_logic.anti_abuse import AntiAbusePolicy, ChatSpamStrikeTracker, default_strict_guards
 from business_logic.audit_service import AuditService
@@ -22,33 +24,98 @@ from data_access.stats_repository import StatsRepository
 from database import SessionLocal
 from presentation.handlers import register_exception_handlers
 from presentation.routes import router
+from realtime.factory import build_publisher
 from retry_fallback.event_log import JsonFileLogger, default_log_path, utc_now_iso
 from retry_fallback.policy import RetryPolicy
-from realtime.factory import build_publisher
+from security import SESSION_COOKIE_NAME, get_client_ip
 
 logger = logging.getLogger("battlehub")
 
+_WEAK_SECRETS = {"change-me", "change-me-in-production", "change-me-internal-key", "secret"}
+_MUTATION_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
-def _record_audit(app: FastAPI, ip: str, path: str, status_code: int,
-                  action: str, user_id: int | None, details: dict | None = None) -> None:
+
+def _record_audit(
+    app: FastAPI,
+    ip: str,
+    path: str,
+    status_code: int,
+    action: str,
+    user_id: int | None,
+    details: dict | None = None,
+    persist_db: bool = True,
+) -> None:
+    if not persist_db:
+        app.state.tracker.record_log(LogEntry(ip, path, status_code))
+        return
     db = app.state.session_factory()
     try:
         AuditService(app.state.tracker, AuditLogRepository(db)).record(
-            ip, path, status_code, action=action, user_id=user_id, details=details)
+            ip, path, status_code, action=action, user_id=user_id, details=details
+        )
     except Exception:
         logger.exception("Gagal mencatat audit log")   # audit gagal tidak boleh merusak request
     finally:
         db.close()
 
 
+def _extract_request_origin(request: Request) -> str | None:
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    if origin:
+        return origin
+    referer = (request.headers.get("referer") or "").strip()
+    if referer:
+        parsed = urlparse(referer)
+        if parsed.scheme and parsed.netloc:
+            return f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
+    return None
+
+
+def _validate_production_secrets(internal_key: str) -> None:
+    jwt_secret = (os.getenv("JWT_SECRET") or "").strip()
+    if not jwt_secret or len(jwt_secret) < 24 or jwt_secret.lower() in _WEAK_SECRETS:
+        raise RuntimeError(
+            "APP_ENV=production membutuhkan JWT_SECRET kuat (minimal 24 karakter, bukan nilai default)."
+        )
+    if internal_key and internal_key.lower() in _WEAK_SECRETS:
+        raise RuntimeError(
+            "APP_ENV=production menolak INTERNAL_API_KEY default yang lemah."
+        )
+
+
 def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=None,
                retry_policy=None, event_logger=None, publisher=None,
                internal_api_key: str | None = None,
                rate_limiter: IRateLimiter | None = None,
-               strict_guards: bool | None = None) -> FastAPI:
-    app = FastAPI(title="BattleHub API", version="1.0.0")
+               strict_guards: bool | None = None,
+               app_env: str | None = None) -> FastAPI:
+    env_name = (app_env or os.getenv("APP_ENV", "development")).strip().lower()
+    is_prod = env_name in ("prod", "production")
+
+    resolved_internal_key = (
+        os.getenv("INTERNAL_API_KEY", "").strip()
+        if internal_api_key is None
+        else internal_api_key.strip()
+    )
+    if is_prod:
+        _validate_production_secrets(resolved_internal_key)
+
+    enable_docs = (not is_prod) or os.getenv("ENABLE_API_DOCS", "false").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+
+    app = FastAPI(
+        title="BattleHub API",
+        version="1.0.0",
+        docs_url="/docs" if enable_docs else None,
+        redoc_url="/redoc" if enable_docs else None,
+        openapi_url="/openapi.json" if enable_docs else None,
+    )
+    app.state.is_prod = is_prod
     app.state.session_factory = session_factory
-    app.state.tracker = MemoryLogTracker()              # struktur data di memori (Materi 1)
+    app.state.tracker = MemoryLogTracker()              # struktur data di memori (bounded)
 
     # dependensi Materi 7 dan 8, bisa diganti dari luar (dipakai tes)
     app.state.evaluator = evaluator or build_primary_evaluator()
@@ -62,19 +129,78 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
         app.state.rate_limiter = NullRateLimiter()
     else:
         app.state.rate_limiter = SlidingWindowRateLimiter()
-    app.state.internal_api_key = (
-        os.getenv("INTERNAL_API_KEY", "").strip()
-        if internal_api_key is None
-        else internal_api_key.strip()
-    )
+    app.state.internal_api_key = resolved_internal_key
     app.state.anti_abuse = AntiAbusePolicy(
         strict_guards=default_strict_guards() if strict_guards is None else strict_guards
     )
     app.state.chat_strikes = ChatSpamStrikeTracker()
 
-    origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")]
-    app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True,
-                       allow_methods=["*"], allow_headers=["*"])
+    origins = [
+        o.strip().rstrip("/")
+        for o in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
+        if o.strip()
+    ]
+    allowed_origin_set = set(origins)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    audit_all_gets = os.getenv("AUDIT_LOG_ALL_GETS", "false").lower() in ("1", "true", "yes")
+
+    @app.middleware("http")
+    async def security_and_csrf_middleware(request: Request, call_next):
+        path = request.url.path
+        if (
+            request.method in _MUTATION_METHODS
+            and path.startswith("/api")
+            and request.cookies.get(SESSION_COOKIE_NAME)
+            and not request.headers.get("authorization")
+        ):
+            req_origin = _extract_request_origin(request)
+            if req_origin is not None and req_origin not in allowed_origin_set:
+                response = JSONResponse(
+                    status_code=403,
+                    content={
+                        "error": {
+                            "type": "forbidden",
+                            "message": "Permintaan lintas-origin tidak diizinkan (CSRF)",
+                        }
+                    },
+                )
+            elif is_prod and req_origin is None and path != "/api/auth/logout":
+                response = JSONResponse(
+                    status_code=403,
+                    content={
+                        "error": {
+                            "type": "forbidden",
+                            "message": "Origin permintaan wajib disertakan untuk autentikasi cookie",
+                        }
+                    },
+                )
+            else:
+                response = await call_next(request)
+        else:
+            response = await call_next(request)
+
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Permissions-Policy", "camera=(self), microphone=(), geolocation=()"
+        )
+        if (
+            is_prod
+            or request.url.scheme == "https"
+            or (request.headers.get("x-forwarded-proto") or "").lower() == "https"
+        ):
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
+        return response
 
     @app.middleware("http")
     async def audit_middleware(request: Request, call_next):
@@ -82,7 +208,7 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
         if request.method == "OPTIONS" or not path.startswith("/api"):
             return await call_next(request)
 
-        ip = request.client.host if request.client else "unknown"
+        ip = get_client_ip(request)
 
         def action() -> str:
             return getattr(request.state, "action", f"{request.method} {path}")
@@ -90,13 +216,36 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
         try:
             response = await call_next(request)
         except Exception:
-            await run_in_threadpool(_record_audit, app, ip, path, 500, action(),
-                                    getattr(request.state, "user_id", None),
-                                    getattr(request.state, "audit_details", None))
+            await run_in_threadpool(
+                _record_audit,
+                app,
+                ip,
+                path,
+                500,
+                action(),
+                getattr(request.state, "user_id", None),
+                getattr(request.state, "audit_details", None),
+                True,
+            )
             raise
-        await run_in_threadpool(_record_audit, app, ip, path, response.status_code, action(),
-                                getattr(request.state, "user_id", None),
-                                getattr(request.state, "audit_details", None))
+
+        should_persist = (
+            audit_all_gets
+            or request.method in _MUTATION_METHODS
+            or response.status_code >= 400
+            or hasattr(request.state, "action")
+        )
+        await run_in_threadpool(
+            _record_audit,
+            app,
+            ip,
+            path,
+            response.status_code,
+            action(),
+            getattr(request.state, "user_id", None),
+            getattr(request.state, "audit_details", None),
+            should_persist,
+        )
         return response
 
     register_exception_handlers(app)

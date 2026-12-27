@@ -15,6 +15,7 @@ def run_retention_cleanup(
     session_retention_days: int = 30,
     audit_retention_days: int = 90,
     orphan_hours: int = 24,
+    posts_upload_dir: Path | None = None,
 ) -> dict[str, int]:
     now = datetime.now(timezone.utc)
     session_cutoff = now - timedelta(days=max(1, session_retention_days))
@@ -40,14 +41,15 @@ def run_retention_cleanup(
     db.commit()
 
     deleted_orphan_files = 0
-    if _POSTS_UPLOAD_DIR.exists():
+    target_posts_dir = posts_upload_dir if posts_upload_dir is not None else _POSTS_UPLOAD_DIR
+    if target_posts_dir.exists():
         referenced: set[str] = set()
         for url in db.scalars(select(Post.image_url).where(Post.image_url.is_not(None))).all():
             if url and url.startswith("/uploads/posts/"):
                 clean = url.split("#", 1)[0].split("?", 1)[0]
                 referenced.add(clean.removeprefix("/uploads/posts/"))
 
-        for path in _POSTS_UPLOAD_DIR.iterdir():
+        for path in target_posts_dir.iterdir():
             if not path.is_file() or path.name in referenced:
                 continue
             try:

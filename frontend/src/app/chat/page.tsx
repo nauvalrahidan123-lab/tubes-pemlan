@@ -445,7 +445,7 @@ export default function ChatPage() {
         joinedWsRoomRef.current = null;
       }
     };
-  }, [activeRoom, user, scrollToBottom]);
+  }, [activeRoom, user, token, scrollToBottom]);
 
   async function handleLoadOlder() {
     if (!activeRoom || loadingOlder || !hasMoreMessages) return;

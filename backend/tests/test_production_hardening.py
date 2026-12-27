@@ -1,5 +1,8 @@
 import base64
+import os
+import tempfile
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,7 +17,7 @@ from audit_log.memory_tracker import MemoryLogTracker
 from business_logic.rate_limiter import SlidingWindowRateLimiter
 from database import Base
 from main import create_app
-from models import AuditLog, User, UserSession
+from models import AuditLog, Post, User, UserSession
 from realtime.publisher import InMemoryPublisher
 from retry_fallback.event_log import InMemoryEventLogger
 from retry_fallback.policy import RetryPolicy
@@ -24,7 +27,12 @@ PASSWORD = "Passw0rdOk"
 VALID_PNG_B64 = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32).decode()
 
 
-def build_env(app_env: str = "development", rate_limiter=None, internal_api_key: str = "strong-internal-key-123456"):
+def build_env(
+    app_env: str = "development",
+    rate_limiter=None,
+    internal_api_key: str = "strong-internal-key-123456",
+    uploads_dir: Path | None = None,
+):
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -37,6 +45,7 @@ def build_env(app_env: str = "development", rate_limiter=None, internal_api_key:
 
     Base.metadata.create_all(engine)
     sf = sessionmaker(bind=engine, autoflush=False)
+    resolved_uploads = Path(uploads_dir) if uploads_dir is not None else Path(tempfile.mkdtemp(prefix="bh_test_uploads_"))
     app = create_app(
         sf,
         evaluator=MockAIEvaluator(),
@@ -47,6 +56,7 @@ def build_env(app_env: str = "development", rate_limiter=None, internal_api_key:
         internal_api_key=internal_api_key,
         app_env=app_env,
         strict_guards=False,
+        uploads_dir=resolved_uploads,
     )
     return TestClient(app, raise_server_exceptions=False), sf
 
@@ -155,8 +165,8 @@ def test_real_client_ip_respects_trust_proxy_flag(monkeypatch):
     assert get_client_ip(bad_req) == "198.51.100.7"
 
 
-def test_upload_magic_bytes_streaming_limit_and_rate_limit():
-    client, sf = build_env(rate_limiter=SlidingWindowRateLimiter())
+def test_upload_magic_bytes_streaming_limit_and_rate_limit(tmp_path):
+    client, sf = build_env(rate_limiter=SlidingWindowRateLimiter(), uploads_dir=tmp_path)
     with client:
         user = seed_user(client, sf, "uploader")
         game = client.post(
@@ -234,13 +244,30 @@ def test_memory_tracker_and_rate_limiter_are_bounded():
     assert "k1" not in limiter._buckets
 
 
-def test_admin_maintenance_cleanup_and_get_audit_optimization():
-    client, sf = build_env()
+def test_admin_maintenance_cleanup_and_get_audit_optimization(tmp_path):
+    client, sf = build_env(uploads_dir=tmp_path)
+    posts_dir = tmp_path / "posts"
+    posts_dir.mkdir(parents=True, exist_ok=True)
+    referenced_file = posts_dir / "keep_me.png"
+    referenced_file.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
+    orphan_file = posts_dir / "orphan_old.png"
+    orphan_file.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
+    old_ts = (datetime.now(timezone.utc) - timedelta(hours=48)).timestamp()
+    os.utime(referenced_file, (old_ts, old_ts))
+    os.utime(orphan_file, (old_ts, old_ts))
+
     with client:
         admin = seed_user(client, sf, "maint_admin", role="admin")
         old_dt = datetime.now(timezone.utc) - timedelta(days=120)
 
         with sf() as db:
+            db.add(
+                Post(
+                    author_id=admin["id"],
+                    content="Post dengan gambar aktif",
+                    image_url="/uploads/posts/keep_me.png",
+                )
+            )
             db.add(
                 UserSession(
                     user_id=admin["id"],
@@ -274,3 +301,66 @@ def test_admin_maintenance_cleanup_and_get_audit_optimization():
         data = res.json()
         assert data["deleted_sessions"] >= 1
         assert data["deleted_audit_logs"] >= 1
+        assert data["deleted_orphan_files"] == 1
+        assert referenced_file.exists()
+        assert not orphan_file.exists()
+
+
+def test_ws_token_bound_to_session_and_invalidated_on_logout():
+    client, sf = build_env()
+    with client:
+        user = seed_user(client, sf, "wstokuser")
+        login = client.post("/api/auth/login", json={"email": user["email"], "password": PASSWORD})
+        assert login.status_code == 200
+        assert SESSION_COOKIE_NAME in client.cookies
+
+        ws_res = client.get("/api/auth/ws-token")
+        assert ws_res.status_code == 200, ws_res.text
+        ws_token = ws_res.json()["access_token"]
+        assert ws_token
+
+        # Token works on /api/auth/me without cookie
+        saved_cookie = client.cookies.get(SESSION_COOKIE_NAME)
+        client.cookies.clear()
+        me_ok = client.get("/api/auth/me", headers={"Authorization": f"Bearer {ws_token}"})
+        assert me_ok.status_code == 200
+        assert me_ok.json()["id"] == user["id"]
+
+        # After logout via cookie, the issued ws-token is also revoked (401)
+        client.cookies.set(SESSION_COOKIE_NAME, saved_cookie)
+        assert client.post("/api/auth/logout").status_code == 200
+        client.cookies.clear()
+        assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {ws_token}"}).status_code == 401
+
+
+def test_csrf_production_allows_trusted_internal_key_without_origin(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", "super-strong-jwt-secret-key-for-production-tests-123456")
+    client, sf = build_env(app_env="production", internal_api_key="prod-internal-key-987654")
+    with client:
+        user = seed_user(client, sf, "prodcsrf")
+        login = client.post("/api/auth/login", json={"email": user["email"], "password": PASSWORD})
+        assert login.status_code == 200
+        assert SESSION_COOKIE_NAME in client.cookies
+
+        # Cookie mutation without Origin and without internal key -> blocked (403)
+        blocked = client.post("/api/posts", json={"content": "Tanpa origin"})
+        assert blocked.status_code == 403
+
+        # Trusted WebSocket server forwarding cookie with X-Internal-Key -> allowed (201)
+        allowed = client.post(
+            "/api/posts",
+            json={"content": "Internal forward aman"},
+            headers={"X-Internal-Key": "prod-internal-key-987654"},
+        )
+        assert allowed.status_code == 201
+
+        # Evil Origin is still blocked even with X-Internal-Key
+        evil = client.post(
+            "/api/posts",
+            json={"content": "Origin jahat"},
+            headers={
+                "X-Internal-Key": "prod-internal-key-987654",
+                "Origin": "https://evil.example",
+            },
+        )
+        assert evil.status_code == 403

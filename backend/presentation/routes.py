@@ -44,7 +44,14 @@ from schemas.api_schemas import (
     RegistrationCreate, ChatCreate, ChatMessageOut, ChatMuteCreate, ChatMuteOut, TeamCreate, TeamDetailOut,
     TeamGuestAdd, TeamGuestOut, TeamHistoryOut, TeamJoinByCodeRequest, TeamMemberAdd, TeamOut, TeamTransferLeaderRequest, TeamUpdate, TeamJoinRequestOut,
 )
-from security import SESSION_COOKIE_NAME, cookie_samesite, cookie_secure, get_client_ip, session_expire_days
+from security import (
+    SESSION_COOKIE_NAME,
+    cookie_samesite,
+    cookie_secure,
+    create_access_token,
+    get_client_ip,
+    session_expire_days,
+)
 from ai_evaluator.schemas import EvaluationResult
 from ai_evaluator.service import EvaluationService
 
@@ -225,6 +232,12 @@ def logout_all_sessions(
     )
 
 
+@router.get("/auth/ws-token", response_model=TokenResponse, tags=["Auth"])
+def get_ws_token(request: Request, user: User = Depends(get_current_user)):
+    token = create_access_token(user.id, session_id=getattr(request.state, "session_id", None))
+    return TokenResponse(access_token=token)
+
+
 @router.get("/auth/me", response_model=UserOut, tags=["Auth"])
 def me(user: User = Depends(get_current_user),
        svc: SocialService = Depends(get_social_service)):
@@ -362,6 +375,7 @@ def trigger_retention_cleanup(
         session_retention_days=session_retention_days,
         audit_retention_days=audit_retention_days,
         orphan_hours=orphan_hours,
+        posts_upload_dir=_upload_subdir(request, "posts"),
     )
     _label(request, f"RETENTION_CLEANUP sessions={result['deleted_sessions']} audit={result['deleted_audit_logs']}")
     return result
@@ -683,12 +697,12 @@ _ALLOWED_IMAGE_EXT = {
     "image/gif": ".gif",
 }
 _MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
-_EVIDENCE_DIR = Path(__file__).resolve().parent.parent / "uploads" / "evidence"
-_POSTS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "posts"
-_AVATARS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "avatars"
-_BANNERS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "banners"
-_TEAM_LOGOS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "teams"
-_CHAT_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "chat"
+_DEFAULT_UPLOADS_DIR = Path(__file__).resolve().parent.parent / "uploads"
+
+
+def _upload_subdir(request: Request, subdir: str) -> Path:
+    base = Path(getattr(request.app.state, "uploads_dir", _DEFAULT_UPLOADS_DIR))
+    return base / subdir
 
 
 def _has_valid_magic_bytes(content: bytes, content_type: str) -> bool:
@@ -718,7 +732,8 @@ def upload_match_evidence(
 ):
     limiter.check_and_record(f"upload_evidence:{user.id}", limit=20, window_seconds=600)
     svc.require_match_evidence_uploader(match_id, user.id)
-    _EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+    evidence_dir = _upload_subdir(request, "evidence")
+    evidence_dir.mkdir(parents=True, exist_ok=True)
     saved_urls: list[str] = []
     for img in body.images:
         content_type = img.content_type.strip().lower()
@@ -739,7 +754,7 @@ def upload_match_evidence(
         if not _has_valid_magic_bytes(content, content_type):
             raise InvalidInputError("Isi file gambar bukti tidak valid")
         filename = f"m{match_id}_{uuid.uuid4().hex}{ext}"
-        (_EVIDENCE_DIR / filename).write_bytes(content)
+        (evidence_dir / filename).write_bytes(content)
         saved_urls.append(f"/uploads/evidence/{filename}")
     _label(request, f"UPLOAD_EVIDENCE match={match_id} count={len(saved_urls)}")
     return MatchEvidenceUploadOut(evidence_urls=saved_urls)
@@ -1006,9 +1021,10 @@ def upload_chat_image(
         raise InvalidInputError("Ukuran gambar maksimal 5 MB")
     if not _has_valid_magic_bytes(content, content_type):
         raise InvalidInputError("Isi file gambar tidak valid")
-    _CHAT_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    chat_upload_dir = _upload_subdir(request, "chat")
+    chat_upload_dir.mkdir(parents=True, exist_ok=True)
     filename = f"c{user.id}_{uuid.uuid4().hex}{ext}"
-    (_CHAT_UPLOAD_DIR / filename).write_bytes(content)
+    (chat_upload_dir / filename).write_bytes(content)
     _label(request, f"UPLOAD_CHAT_IMAGE user={user.id}")
     return {"image_url": f"/uploads/chat/{filename}"}
 
@@ -1271,9 +1287,10 @@ async def upload_team_logo(
         raise InvalidInputError("File gambar kosong")
     if not _has_valid_magic_bytes(content, content_type):
         raise InvalidInputError("Isi file gambar tidak valid")
-    _TEAM_LOGOS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    team_logos_dir = _upload_subdir(request, "teams")
+    team_logos_dir.mkdir(parents=True, exist_ok=True)
     filename = f"t{team_id}_{uuid.uuid4().hex}{ext}"
-    (_TEAM_LOGOS_UPLOAD_DIR / filename).write_bytes(content)
+    (team_logos_dir / filename).write_bytes(content)
     logo_url = f"/uploads/teams/{filename}"
     svc.update_logo(team_id, user.id, logo_url)
     _label(request, f"UPLOAD_TEAM_LOGO team={team_id}")
@@ -1401,9 +1418,10 @@ async def upload_my_avatar(
         raise InvalidInputError("File gambar kosong")
     if not _has_valid_magic_bytes(content, content_type):
         raise InvalidInputError("Isi file gambar tidak valid")
-    _AVATARS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    avatars_dir = _upload_subdir(request, "avatars")
+    avatars_dir.mkdir(parents=True, exist_ok=True)
     filename = f"a{user.id}_{uuid.uuid4().hex}{ext}"
-    (_AVATARS_UPLOAD_DIR / filename).write_bytes(content)
+    (avatars_dir / filename).write_bytes(content)
     avatar_url = f"/uploads/avatars/{filename}"
     svc.update_my_profile(user.id, {"avatar_url": avatar_url})
     _label(request, f"UPLOAD_AVATAR user={user.id}")
@@ -1438,9 +1456,10 @@ async def upload_my_banner(
         raise InvalidInputError("File gambar kosong")
     if not _has_valid_magic_bytes(content, content_type):
         raise InvalidInputError("Isi file gambar tidak valid")
-    _BANNERS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    banners_dir = _upload_subdir(request, "banners")
+    banners_dir.mkdir(parents=True, exist_ok=True)
     filename = f"b{user.id}_{uuid.uuid4().hex}{ext}"
-    (_BANNERS_UPLOAD_DIR / filename).write_bytes(content)
+    (banners_dir / filename).write_bytes(content)
     banner_url = f"/uploads/banners/{filename}"
     svc.update_my_profile(user.id, {"banner_url": banner_url})
     _label(request, f"UPLOAD_BANNER user={user.id}")
@@ -1558,9 +1577,10 @@ def upload_post_image(
         raise InvalidInputError("Ukuran gambar maksimal 5 MB")
     if not _has_valid_magic_bytes(content, content_type):
         raise InvalidInputError("Isi file gambar tidak valid")
-    _POSTS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    posts_dir = _upload_subdir(request, "posts")
+    posts_dir.mkdir(parents=True, exist_ok=True)
     filename = f"p{user.id}_{uuid.uuid4().hex}{ext}"
-    (_POSTS_UPLOAD_DIR / filename).write_bytes(content)
+    (posts_dir / filename).write_bytes(content)
     _label(request, f"UPLOAD_POST_IMAGE user={user.id}")
     return {"image_url": f"/uploads/posts/{filename}"}
 
@@ -1589,9 +1609,10 @@ async def upload_post_video(
         raise InvalidInputError("File video kosong")
     if not _has_valid_magic_bytes(content, content_type):
         raise InvalidInputError("Isi file video tidak valid")
-    _POSTS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    posts_dir = _upload_subdir(request, "posts")
+    posts_dir.mkdir(parents=True, exist_ok=True)
     filename = f"v{user.id}_{uuid.uuid4().hex}{ext}"
-    (_POSTS_UPLOAD_DIR / filename).write_bytes(content)
+    (posts_dir / filename).write_bytes(content)
     _label(request, f"UPLOAD_POST_VIDEO user={user.id}")
     return {"image_url": f"/uploads/posts/{filename}"}
 

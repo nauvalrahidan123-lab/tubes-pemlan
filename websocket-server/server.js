@@ -6,6 +6,7 @@ const server = createRealtimeServer({
   apiBaseUrl: process.env.API_BASE_URL || "http://localhost:8000",
   internalKey: process.env.INTERNAL_API_KEY || "",
   origins: (process.env.CORS_ORIGINS || "http://localhost:3000").split(",").map((s) => s.trim()),
+  sessionCookieName: process.env.SESSION_COOKIE_NAME || "battlehub_session",
 });
 
 if (!process.env.INTERNAL_API_KEY) {

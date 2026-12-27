@@ -36,6 +36,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       );
       if (stored) {
         setToken(stored);
+      } else {
+        try {
+          const wsRes = await apiFetch<TokenResponse>("/api/auth/ws-token");
+          setToken(wsRes.access_token);
+        } catch {
+          // Cookie session tetap aktif walau pengambilan ws-token gagal
+        }
       }
       setUser(me);
     } catch (err) {

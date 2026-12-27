@@ -11,10 +11,11 @@ function onceEvent(socket, eventName) {
   return new Promise((resolve) => socket.once(eventName, resolve));
 }
 
-function connectClient(url, auth = {}) {
+function connectClient(url, auth = {}, extraHeaders = undefined) {
   return new Promise((resolve, reject) => {
     const client = createClient(url, {
       auth,
+      ...(extraHeaders ? { extraHeaders } : {}),
       transports: ["websocket"],
       reconnection: false,
     });
@@ -326,5 +327,57 @@ describe("websocket-server realtime app", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(guestChatSpy).not.toHaveBeenCalled();
+  });
+
+  it("forwards Cookie, Origin, and X-Internal-Key for cookie-authenticated sockets", async () => {
+    const capturedHeaders = [];
+    const mockFetch = vi.fn(async (reqUrl, init) => {
+      capturedHeaders.push({ reqUrl, headers: init && init.headers ? { ...init.headers } : {} });
+      if (reqUrl.endsWith("/api/auth/me")) {
+        return new Response(JSON.stringify({ id: 21, username: "cookie_player" }), { status: 200 });
+      }
+      if (reqUrl.endsWith("/api/chat/rooms") && init.method === "POST") {
+        return new Response(JSON.stringify({ id: 55, room_type: "team", team_id: 9 }), { status: 200 });
+      }
+      if (reqUrl.endsWith("/api/chat/rooms/55/messages?limit=50")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (reqUrl.endsWith("/api/chat/rooms/55/messages") && init.method === "POST") {
+        return new Response(
+          JSON.stringify({ id: 101, room_id: 55, sender_id: 21, content: "Halo tim" }),
+          { status: 201 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    const { url } = await setup({ internalKey: "ws-internal-key", fetchImpl: mockFetch });
+    const c = await connectClient(url, {}, {
+      Cookie: "battlehub_session=raw-session-token",
+      Origin: "http://localhost:3000",
+    });
+    clients.push(c);
+
+    const joinAck = await emitAck(c, "join_team", 9);
+    expect(joinAck.ok).toBe(true);
+
+    const sendAck = await emitAck(c, "room_chat_send", {
+      roomId: 55,
+      wsRoom: "team:9",
+      content: "Halo tim",
+    });
+    expect(sendAck.ok).toBe(true);
+
+    const roomCall = capturedHeaders.find((x) => x.reqUrl.endsWith("/api/chat/rooms"));
+    expect(roomCall).toBeTruthy();
+    expect(roomCall.headers.Cookie).toContain("battlehub_session=raw-session-token");
+    expect(roomCall.headers.Origin).toBe("http://localhost:3000");
+    expect(roomCall.headers["X-Internal-Key"]).toBe("ws-internal-key");
+
+    const sendCall = capturedHeaders.find((x) => x.reqUrl.endsWith("/api/chat/rooms/55/messages"));
+    expect(sendCall).toBeTruthy();
+    expect(sendCall.headers.Cookie).toContain("battlehub_session=raw-session-token");
+    expect(sendCall.headers.Origin).toBe("http://localhost:3000");
+    expect(sendCall.headers["X-Internal-Key"]).toBe("ws-internal-key");
   });
 });

@@ -24,6 +24,7 @@ function createRealtimeServer(options = {}) {
     origins = ["http://localhost:3000"],
     pushIntervalMs = 5000,
     fetchImpl = fetch,
+    sessionCookieName = "battlehub_session",
   } = options;
 
   const app = express();
@@ -61,12 +62,15 @@ function createRealtimeServer(options = {}) {
   function callApi(pathname, authCtx, init = {}) {
     const token = typeof authCtx === "string" ? authCtx : authCtx && authCtx.token;
     const cookie = authCtx && typeof authCtx === "object" ? authCtx.cookie : null;
+    const origin = authCtx && typeof authCtx === "object" ? authCtx.origin : null;
     const headers = {
       "Content-Type": "application/json",
       ...(init.headers || {}),
     };
     if (token) headers.Authorization = `Bearer ${token}`;
     if (cookie) headers.Cookie = cookie;
+    if (origin) headers.Origin = origin;
+    if (internalKey) headers["X-Internal-Key"] = internalKey;
     return fetchImpl(`${apiBaseUrl}${pathname}`, {
       ...init,
       headers,
@@ -121,8 +125,9 @@ function createRealtimeServer(options = {}) {
   io.use(async (socket, next) => {
     const token = socket.handshake.auth && socket.handshake.auth.token;
     const cookie = socket.handshake.headers && socket.handshake.headers.cookie;
+    const origin = (socket.handshake.headers && socket.handshake.headers.origin) || null;
     const hasSessionCookie =
-      typeof cookie === "string" && cookie.includes("battlehub_session=");
+      typeof cookie === "string" && cookie.includes(`${sessionCookieName}=`);
     if (!token && !hasSessionCookie) {
       socket.data.user = null;
       return next();
@@ -131,6 +136,7 @@ function createRealtimeServer(options = {}) {
       const authCtx = {
         token: token || null,
         cookie: hasSessionCookie ? cookie : null,
+        origin,
       };
       const res = await callApi("/api/auth/me", authCtx);
       if (!res.ok) {

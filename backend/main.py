@@ -88,7 +88,8 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
                internal_api_key: str | None = None,
                rate_limiter: IRateLimiter | None = None,
                strict_guards: bool | None = None,
-               app_env: str | None = None) -> FastAPI:
+               app_env: str | None = None,
+               uploads_dir: Path | None = None) -> FastAPI:
     env_name = (app_env or os.getenv("APP_ENV", "development")).strip().lower()
     is_prod = env_name in ("prod", "production")
 
@@ -161,6 +162,11 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
             and not request.headers.get("authorization")
         ):
             req_origin = _extract_request_origin(request)
+            expected_key = app.state.internal_api_key
+            supplied_key = request.headers.get("x-internal-key") or ""
+            is_trusted_internal = bool(
+                expected_key and supplied_key and hmac.compare_digest(supplied_key, expected_key)
+            )
             if req_origin is not None and req_origin not in allowed_origin_set:
                 response = JSONResponse(
                     status_code=403,
@@ -171,7 +177,12 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
                         }
                     },
                 )
-            elif is_prod and req_origin is None and path != "/api/auth/logout":
+            elif (
+                is_prod
+                and req_origin is None
+                and not is_trusted_internal
+                and path != "/api/auth/logout"
+            ):
                 response = JSONResponse(
                     status_code=403,
                     content={
@@ -250,9 +261,14 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
 
     register_exception_handlers(app)
     app.include_router(router)
-    uploads_dir = Path(__file__).resolve().parent / "uploads"
-    (uploads_dir / "evidence").mkdir(parents=True, exist_ok=True)
-    app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
+    resolved_uploads_dir = (
+        Path(uploads_dir)
+        if uploads_dir is not None
+        else (Path(__file__).resolve().parent / "uploads")
+    )
+    app.state.uploads_dir = resolved_uploads_dir
+    (resolved_uploads_dir / "evidence").mkdir(parents=True, exist_ok=True)
+    app.mount("/uploads", StaticFiles(directory=str(resolved_uploads_dir)), name="uploads")
 
     @app.get("/health")
     def health():

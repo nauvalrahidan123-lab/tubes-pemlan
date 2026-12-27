@@ -976,3 +976,58 @@ html.light ::-webkit-scrollbar-thumb {
 html.light ::-webkit-scrollbar-thumb:hover {
   background: rgba(15, 23, 42, 0.30);
 }
+
+/* Privacy toggle switch (Profile Settings) */
+.privacy-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 38px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.08);
+  transition: background-color 160ms ease, border-color 160ms ease;
+  cursor: pointer;
+}
+
+.privacy-switch[aria-checked="true"] {
+  border-color: #6366F1;
+  background-color: #6366F1;
+}
+
+.privacy-switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.privacy-switch-thumb {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: #F4F6F8;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transform: translateX(2px);
+  transition: transform 160ms ease;
+}
+
+.privacy-switch[aria-checked="true"] .privacy-switch-thumb {
+  transform: translateX(18px);
+}
+
+html.light .privacy-switch {
+  border-color: rgba(49, 46, 129, 0.18);
+  background-color: rgba(49, 46, 129, 0.12);
+}
+
+html.light .privacy-switch[aria-checked="true"] {
+  border-color: #4F46E5;
+  background-color: #4F46E5;
+}
+
+html.light .privacy-switch-thumb {
+  background-color: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.22);
+}

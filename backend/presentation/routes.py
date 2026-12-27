@@ -1479,13 +1479,25 @@ def delete_my_banner(
 
 @router.get("/users/{user_id}/game-accounts", response_model=list[UserGameAccountOut],
             tags=["Social"])
-def list_user_game_accounts(user_id: int, svc: SocialService = Depends(get_social_service)):
-    return svc.list_game_accounts(user_id)
+def list_user_game_accounts(
+    user_id: int,
+    viewer: User | None = Depends(get_optional_current_user),
+    svc: SocialService = Depends(get_social_service),
+):
+    return svc.list_game_accounts(
+        user_id,
+        viewer_id=viewer.id if viewer else None,
+        viewer_role=viewer.role if viewer else None,
+    )
 
 
 @router.get("/users/{user_id}/trophies", response_model=list[TrophyOut], tags=["Social"])
-def list_user_trophies(user_id: int, svc: TournamentService = Depends(get_tournament_service)):
-    return svc.get_user_trophies(user_id)
+def list_user_trophies(
+    user_id: int,
+    viewer: User | None = Depends(get_optional_current_user),
+    svc: TournamentService = Depends(get_tournament_service),
+):
+    return svc.get_user_trophies(user_id, viewer=viewer, respect_privacy=True)
 
 
 @router.get("/users/{user_id}", response_model=UserProfileOut, tags=["Social"])
@@ -1494,7 +1506,11 @@ def get_user_profile(
     viewer: User | None = Depends(get_optional_current_user),
     svc: SocialService = Depends(get_social_service),
 ):
-    return svc.get_profile(user_id, viewer_id=viewer.id if viewer else None)
+    return svc.get_profile(
+        user_id,
+        viewer_id=viewer.id if viewer else None,
+        viewer_role=viewer.role if viewer else None,
+    )
 
 
 @router.post("/users/{user_id}/follow", response_model=FollowOut, status_code=201, tags=["Social"])

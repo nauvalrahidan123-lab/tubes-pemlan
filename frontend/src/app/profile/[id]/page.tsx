@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowRight, BadgeCheck, Camera, Copy, Eye, EyeOff, Flag, ImagePlus, MailCheck, Pencil, Trash2, Trophy, X } from "lucide-react";
+import { ArrowRight, BadgeCheck, Camera, Copy, Eye, EyeOff, Flag, ImagePlus, Lock, MailCheck, Pencil, Trash2, Trophy, X } from "lucide-react";
 import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDateOnly, formatShortDate, formatTournamentFormat, getGameTheme } from "@/lib/format";
@@ -173,7 +173,8 @@ export default function UserProfilePage() {
 
   const [showReportUser, setShowReportUser] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
-  const [editTab, setEditTab] = useState<"profil" | "games" | "security">("profil");
+  const [editTab, setEditTab] = useState<"profil" | "games" | "privacy" | "security">("profil");
+  const [savingPrivacyKey, setSavingPrivacyKey] = useState<string | null>(null);
   const [showAllTrophies, setShowAllTrophies] = useState(false);
   const [showAllGameAccounts, setShowAllGameAccounts] = useState(false);
   const [tournamentSubTab, setTournamentSubTab] = useState<"joined" | "hosted">("joined");
@@ -220,10 +221,13 @@ export default function UserProfilePage() {
         apiFetch<UserProfileOut>(`/api/users/${userId}`),
         apiFetch<UserHistoryOut>(`/api/users/${userId}/history`),
         apiFetch<GameOut[]>("/api/games", { token: null }),
-        apiFetch<UserGameAccountOut[]>(`/api/users/${userId}/game-accounts`, { token: null }),
+        apiFetch<UserGameAccountOut[]>(`/api/users/${userId}/game-accounts`),
       ]);
       setProfile(p);
       setHistory(h);
+      if (h.tournaments_hidden && (h.hosted_tournaments?.length ?? 0) > 0) {
+        setTournamentSubTab("hosted");
+      }
       setGames(gList);
       setGameAccounts(accs);
       if (gList.length > 0 && !ignGameId) setIgnGameId(String(gList[0].id));
@@ -639,6 +643,34 @@ export default function UserProfilePage() {
     }
   }
 
+  async function handleTogglePrivacy(
+    key:
+      | "hide_match_history"
+      | "hide_game_accounts"
+      | "hide_tournament_history"
+      | "hide_trophies"
+  ) {
+    if (!profile || savingPrivacyKey) return;
+    const nextValue = !Boolean(profile[key]);
+    const prevValue = Boolean(profile[key]);
+    setSavingPrivacyKey(key);
+    setError(null);
+    setMessage(null);
+    setProfile((prev) => (prev ? { ...prev, [key]: nextValue } : prev));
+    try {
+      const updated = await apiFetch<UserProfileOut>("/api/users/me/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ [key]: nextValue }),
+      });
+      setProfile(updated);
+    } catch (err) {
+      setProfile((prev) => (prev ? { ...prev, [key]: prevValue } : prev));
+      setError(err instanceof ApiError ? err.message : "Gagal menyimpan pengaturan privasi.");
+    } finally {
+      setSavingPrivacyKey(null);
+    }
+  }
+
   async function handleToggleFollow() {
     if (!profile) return;
     setError(null);
@@ -691,9 +723,23 @@ export default function UserProfilePage() {
     );
   }
 
+  const canViewPrivate = isMe || user?.role === "admin";
+  const isMatchesHidden = Boolean(
+    history?.matches_hidden || (profile.hide_match_history && !canViewPrivate)
+  );
+  const isGameAccountsHidden = Boolean(profile.hide_game_accounts && !canViewPrivate);
+  const isTournamentsHidden = Boolean(
+    history?.tournaments_hidden || (profile.hide_tournament_history && !canViewPrivate)
+  );
+  const isTrophiesHidden = Boolean(profile.hide_trophies && !canViewPrivate);
+
   const tabs: Array<{ key: ProfileTab; label: string; count?: number }> = [
     { key: "overview", label: "Ringkasan" },
-    { key: "matches", label: "Pertandingan", count: history?.matches.length ?? 0 },
+    {
+      key: "matches",
+      label: "Pertandingan",
+      ...(isMatchesHidden ? {} : { count: history?.matches.length ?? 0 }),
+    },
   ];
 
   const favGameTheme = getGameTheme(profile.favorite_game_name);
@@ -917,13 +963,13 @@ export default function UserProfilePage() {
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[#9A9FA8] sm:border-l sm:border-white/[0.1] sm:pl-5">
             <span>
               <strong className="mr-1 font-semibold tabular-nums text-[#F4F6F8]">
-                {profile.tournaments_played}
+                {isTournamentsHidden ? "—" : profile.tournaments_played}
               </strong>
               Turnamen
             </span>
             <span>
               <strong className="mr-1 font-semibold tabular-nums text-[#FBBF24]">
-                {profile.trophies?.filter((t) => t.rank === 1).length ?? 0}
+                {isTrophiesHidden ? "—" : (profile.trophies?.filter((t) => t.rank === 1).length ?? 0)}
               </strong>
               Juara
             </span>
@@ -1159,14 +1205,32 @@ export default function UserProfilePage() {
           {/* Trophy Case */}
           <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
-                <Trophy className="h-3.5 w-3.5 text-[#FBBF24]" />
-                Trophy Case
-                <span className="font-mono text-[11px] font-normal text-[#636A75]">
-                  ({profile.trophies?.length ?? 0})
-                </span>
-              </h2>
-              {profile.trophies && profile.trophies.length > 3 ? (
+              <div className="flex items-center gap-2">
+                <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
+                  <Trophy className="h-3.5 w-3.5 text-[#FBBF24]" />
+                  Trophy Case
+                  {!isTrophiesHidden ? (
+                    <span className="font-mono text-[11px] font-normal text-[#636A75]">
+                      ({profile.trophies?.length ?? 0})
+                    </span>
+                  ) : null}
+                </h2>
+                {isMe && profile.hide_trophies ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditTab("privacy");
+                      setShowEditProfile(true);
+                    }}
+                    title="Disembunyikan dari pengguna lain. Klik untuk mengubah privasi."
+                    className="inline-flex items-center gap-1 text-[10px] font-medium text-[#636A75] transition-colors hover:text-[#CBD2DC]"
+                  >
+                    <Lock className="h-3 w-3" />
+                    Privat
+                  </button>
+                ) : null}
+              </div>
+              {!isTrophiesHidden && profile.trophies && profile.trophies.length > 3 ? (
                 <button
                   type="button"
                   onClick={() => setShowAllTrophies((v) => !v)}
@@ -1176,7 +1240,12 @@ export default function UserProfilePage() {
                 </button>
               ) : null}
             </div>
-            {!profile.trophies || profile.trophies.length === 0 ? (
+            {isTrophiesHidden ? (
+              <div className="flex items-center gap-2.5 py-2 text-xs text-[#636A75]">
+                <Lock className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                <span>Etalase piala disembunyikan oleh pengguna.</span>
+              </div>
+            ) : !profile.trophies || profile.trophies.length === 0 ? (
               <p className="text-xs text-[#636A75]">Belum ada podium turnamen selesai.</p>
             ) : (
               <div className="space-y-2.5">
@@ -1233,14 +1302,32 @@ export default function UserProfilePage() {
           {/* Game Accounts (compact list with bare mini game logo & quick copy) */}
           <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
-                Akun Game
-                <span className="ml-1.5 font-mono text-[11px] font-normal text-[#636A75]">
-                  ({gameAccounts.length})
-                </span>
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
+                  Akun Game
+                  {!isGameAccountsHidden ? (
+                    <span className="ml-1.5 font-mono text-[11px] font-normal text-[#636A75]">
+                      ({gameAccounts.length})
+                    </span>
+                  ) : null}
+                </h2>
+                {isMe && profile.hide_game_accounts ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditTab("privacy");
+                      setShowEditProfile(true);
+                    }}
+                    title="Disembunyikan dari pengguna lain. Klik untuk mengubah privasi."
+                    className="inline-flex items-center gap-1 text-[10px] font-medium text-[#636A75] transition-colors hover:text-[#CBD2DC]"
+                  >
+                    <Lock className="h-3 w-3" />
+                    Privat
+                  </button>
+                ) : null}
+              </div>
               <div className="flex items-center gap-3">
-                {gameAccounts.length > 3 ? (
+                {!isGameAccountsHidden && gameAccounts.length > 3 ? (
                   <button
                     type="button"
                     onClick={() => setShowAllGameAccounts((v) => !v)}
@@ -1265,7 +1352,12 @@ export default function UserProfilePage() {
                 ) : null}
               </div>
             </div>
-            {gameAccounts.length === 0 ? (
+            {isGameAccountsHidden ? (
+              <div className="flex items-center gap-2.5 py-2 text-xs text-[#636A75]">
+                <Lock className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                <span>Akun game disembunyikan oleh pengguna.</span>
+              </div>
+            ) : gameAccounts.length === 0 ? (
               <div className="space-y-2.5">
                 <p className="text-xs text-[#636A75]">Belum ada akun game yang disimpan.</p>
                 {isMe ? (
@@ -1350,15 +1442,34 @@ export default function UserProfilePage() {
             return (
               <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
-                    Riwayat Turnamen
-                  </h2>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
+                      Riwayat Turnamen
+                    </h2>
+                    {isMe && profile.hide_tournament_history ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditTab("privacy");
+                          setShowEditProfile(true);
+                        }}
+                        title="Riwayat turnamen yang diikuti disembunyikan dari pengguna lain."
+                        className="inline-flex items-center gap-1 text-[10px] font-medium text-[#636A75] transition-colors hover:text-[#CBD2DC]"
+                      >
+                        <Lock className="h-3 w-3" />
+                        Privat
+                      </button>
+                    ) : null}
+                  </div>
                   {hasHosted ? (
                     <div className="flex items-center gap-1.5">
                       {(
                         [
-                          { key: "joined", label: "Diikuti", count: joinedList.length },
-                          { key: "hosted", label: "Diselenggarakan", count: hostedList.length },
+                          {
+                            key: "joined",
+                            label: isTournamentsHidden ? "Diikuti" : `Diikuti (${joinedList.length})`,
+                          },
+                          { key: "hosted", label: `Diselenggarakan (${hostedList.length})` },
                         ] as const
                       ).map((item) => {
                         const active = activeSub === item.key;
@@ -1374,16 +1485,16 @@ export default function UserProfilePage() {
                                 : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:border-white/[0.14] hover:text-[#F4F6F8]"
                             }`}
                           >
-                            {item.label} ({item.count})
+                            {item.label}
                           </button>
                         );
                       })}
                     </div>
-                  ) : (
+                  ) : !isTournamentsHidden ? (
                     <span className="font-mono text-[11px] text-[#636A75]">
                       ({joinedList.length})
                     </span>
-                  )}
+                  ) : null}
                 </div>
 
                 {activeSub === "hosted" ? (
@@ -1415,6 +1526,11 @@ export default function UserProfilePage() {
                         </div>
                       </Link>
                     ))}
+                  </div>
+                ) : isTournamentsHidden ? (
+                  <div className="flex items-center gap-2.5 py-2 text-xs text-[#636A75]">
+                    <Lock className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                    <span>Riwayat turnamen yang diikuti disembunyikan oleh pengguna.</span>
                   </div>
                 ) : joinedList.length === 0 ? (
                   <p className="text-xs text-[#636A75]">Belum ada riwayat turnamen yang diikuti.</p>
@@ -1457,6 +1573,21 @@ export default function UserProfilePage() {
 
       {/* TAB: PERTANDINGAN (Esports Match History Feed) */}
       {tab === "matches" ? (() => {
+        if (isMatchesHidden) {
+          return (
+            <section className="rounded-2xl border border-white/[0.08] bg-white/[0.025] px-6 py-12 text-center">
+              <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.03]">
+                <Lock className="h-4 w-4 text-[#9A9FA8]" />
+              </div>
+              <h3 className="mt-3 text-sm font-medium text-[#F4F6F8]">
+                Riwayat Pertandingan Privat
+              </h3>
+              <p className="mt-1 text-xs text-[#636A75]">
+                Pengguna ini memilih untuk menyembunyikan riwayat pertandingannya.
+              </p>
+            </section>
+          );
+        }
         const allMatches = [...(history?.matches ?? [])].sort(
           (a, b) =>
             b.tournament_id - a.tournament_id ||
@@ -1487,6 +1618,24 @@ export default function UserProfilePage() {
 
         return (
           <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
+            {isMe && profile.hide_match_history ? (
+              <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] pb-2.5 text-[11px] text-[#636A75]">
+                <span className="inline-flex items-center gap-1.5">
+                  <Lock className="h-3 w-3" />
+                  Hanya terlihat oleh kamu — riwayat pertandingan sedang privat.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditTab("privacy");
+                    setShowEditProfile(true);
+                  }}
+                  className="font-medium text-[#9A9FA8] transition-colors hover:text-[#F4F6F8]"
+                >
+                  Ubah
+                </button>
+              </div>
+            ) : null}
             {allMatches.length > 0 ? (
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1641,6 +1790,7 @@ export default function UserProfilePage() {
                   [
                     { key: "profil", label: "Profil" },
                     { key: "games", label: `Akun Game (${gameAccounts.length})` },
+                    { key: "privacy", label: "Privasi" },
                     { key: "security", label: "Keamanan" },
                   ] as const
                 ).map((item) => {
@@ -1945,6 +2095,75 @@ export default function UserProfilePage() {
                         </div>
                       )}
                     </div>
+                  </div>
+                ) : null}
+
+                {editTab === "privacy" ? (
+                  <div className="space-y-4">
+                    <div className="divide-y divide-white/[0.06]">
+                      {(
+                        [
+                          {
+                            key: "hide_match_history",
+                            title: "Riwayat Pertandingan",
+                            description:
+                              "Sembunyikan daftar menang/kalah, skor, dan statistik match dari pengguna lain.",
+                          },
+                          {
+                            key: "hide_game_accounts",
+                            title: "Akun Game (IGN)",
+                            description:
+                              "Sembunyikan ID dan Server game di halaman profil publik.",
+                          },
+                          {
+                            key: "hide_tournament_history",
+                            title: "Riwayat Turnamen Diikuti",
+                            description:
+                              "Sembunyikan daftar turnamen yang pernah diikuti. Turnamen yang kamu selenggarakan tetap publik.",
+                          },
+                          {
+                            key: "hide_trophies",
+                            title: "Trophy Case",
+                            description:
+                              "Sembunyikan etalase piala dan jumlah gelar juara dari profil publik.",
+                          },
+                        ] as const
+                      ).map((item) => {
+                        const checked = Boolean(profile[item.key]);
+                        const saving = savingPrivacyKey === item.key;
+                        return (
+                          <div
+                            key={item.key}
+                            className="flex items-start justify-between gap-4 py-3.5 first:pt-0"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="text-xs font-medium text-[#F4F6F8]">
+                                {item.title}
+                              </div>
+                              <p className="text-[11px] leading-relaxed text-[#636A75]">
+                                {item.description}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={checked}
+                              aria-label={`Sembunyikan ${item.title}`}
+                              disabled={saving}
+                              onClick={() => void handleTogglePrivacy(item.key)}
+                              className="privacy-switch mt-0.5"
+                            >
+                              <span className="privacy-switch-thumb" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <p className="border-t border-white/[0.08] pt-3.5 text-[11px] leading-relaxed text-[#636A75]">
+                      Perubahan diterapkan langsung untuk pengunjung lain. Panitia turnamen tetap
+                      dapat memverifikasi akun game saat kamu mendaftar.
+                    </p>
                   </div>
                 ) : null}
 

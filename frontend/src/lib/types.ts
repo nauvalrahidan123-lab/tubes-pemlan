@@ -310,6 +310,8 @@ export interface UserHistoryOut {
   username: string;
   tournaments: UserHistoryTournament[];
   matches: UserHistoryMatch[];
+  tournaments_hidden?: boolean;
+  matches_hidden?: boolean;
 }
 
 export interface ChatRoomOut {
@@ -400,6 +402,10 @@ export interface UserProfileOut {
   tournaments_played: number;
   wins: number;
   is_following?: boolean;
+  hide_match_history?: boolean;
+  hide_game_accounts?: boolean;
+  hide_tournament_history?: boolean;
+  hide_trophies?: boolean;
   trophies?: TrophyOut[];
   created_at?: string | null;
 }

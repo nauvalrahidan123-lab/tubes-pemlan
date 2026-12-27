@@ -396,6 +396,10 @@ class UserProfile(Base):
     favorite_game_id: Mapped[int | None] = mapped_column(
         ForeignKey("games.id", ondelete="SET NULL"), nullable=True
     )
+    hide_match_history: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    hide_game_accounts: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    hide_tournament_history: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    hide_trophies: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     user = relationship("User")
     favorite_game = relationship("Game")

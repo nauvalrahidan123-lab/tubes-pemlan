@@ -147,7 +147,12 @@ class SocialService:
         }
 
     # ---------- profile ----------
-    def get_profile(self, user_id: int, viewer_id: int | None = None) -> dict:
+    def get_profile(
+        self,
+        user_id: int,
+        viewer_id: int | None = None,
+        viewer_role: str | None = None,
+    ) -> dict:
         user = self._require_user(user_id)
         profile = self.social_repo.get_profile(user_id)
         fav_game_name = None
@@ -159,9 +164,33 @@ class SocialService:
             and viewer_id != user.id
             and self.social_repo.get_follow(viewer_id, user.id) is not None
         )
+        can_view_private = viewer_id is not None and (
+            viewer_id == user.id or viewer_role == "admin"
+        )
+        hide_match_history = bool(profile and getattr(profile, "hide_match_history", False))
+        hide_game_accounts = bool(profile and getattr(profile, "hide_game_accounts", False))
+        hide_tournament_history = bool(
+            profile and getattr(profile, "hide_tournament_history", False)
+        )
+        hide_trophies = bool(profile and getattr(profile, "hide_trophies", False))
+
         from business_logic.tournament_service import TournamentService
 
-        trophies = TournamentService(self.tournament_repo, self.notifier).get_user_trophies(user.id)
+        trophies = (
+            []
+            if (hide_trophies and not can_view_private)
+            else TournamentService(self.tournament_repo, self.notifier).get_user_trophies(user.id)
+        )
+        tournaments_played = (
+            0
+            if (hide_tournament_history and not can_view_private)
+            else self.social_repo.count_user_tournaments(user.id)
+        )
+        wins = (
+            0
+            if (hide_match_history and not can_view_private)
+            else self.social_repo.count_user_wins(user.id)
+        )
         return {
             "user_id": user.id,
             "username": user.username,
@@ -177,9 +206,13 @@ class SocialService:
             "followers_count": self.social_repo.count_followers(user.id),
             "following_count": self.social_repo.count_following(user.id),
             "posts_count": self.social_repo.count_user_posts(user.id),
-            "tournaments_played": self.social_repo.count_user_tournaments(user.id),
-            "wins": self.social_repo.count_user_wins(user.id),
+            "tournaments_played": tournaments_played,
+            "wins": wins,
             "is_following": is_following,
+            "hide_match_history": hide_match_history,
+            "hide_game_accounts": hide_game_accounts,
+            "hide_tournament_history": hide_tournament_history,
+            "hide_trophies": hide_trophies,
             "trophies": trophies,
             "created_at": user.created_at,
         }
@@ -198,12 +231,20 @@ class SocialService:
         for field in ("display_name", "bio", "avatar_url", "banner_url", "favorite_game_id"):
             if field in changes:
                 setattr(profile, field, changes[field])
+        for field in (
+            "hide_match_history",
+            "hide_game_accounts",
+            "hide_tournament_history",
+            "hide_trophies",
+        ):
+            if field in changes and changes[field] is not None:
+                setattr(profile, field, bool(changes[field]))
         self.social_repo.commit()
         if "avatar_url" in changes and old_avatar_url and old_avatar_url != profile.avatar_url:
             _delete_local_avatar(old_avatar_url)
         if "banner_url" in changes and old_banner_url and old_banner_url != profile.banner_url:
             _delete_local_banner(old_banner_url)
-        return self.get_profile(user_id)
+        return self.get_profile(user_id, viewer_id=user_id)
 
     # ---------- follow ----------
     def follow(self, actor_id: int, target_user_id: int) -> dict:
@@ -501,8 +542,23 @@ class SocialService:
         self.social_repo.commit()
 
     # ---------- user game accounts (E1) ----------
-    def list_game_accounts(self, user_id: int) -> list[dict]:
+    def list_game_accounts(
+        self,
+        user_id: int,
+        viewer_id: int | None = None,
+        viewer_role: str | None = None,
+    ) -> list[dict]:
         self._require_user(user_id)
+        profile = self.social_repo.get_profile(user_id)
+        can_view_private = viewer_id is not None and (
+            viewer_id == user_id or viewer_role == "admin"
+        )
+        if (
+            profile is not None
+            and getattr(profile, "hide_game_accounts", False)
+            and not can_view_private
+        ):
+            return []
         accounts = self.social_repo.list_user_game_accounts(user_id)
         return [
             {

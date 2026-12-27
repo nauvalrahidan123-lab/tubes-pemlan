@@ -16,6 +16,7 @@ from business_logic.scoring import get_scoring
 from business_logic.scoring.base import ScoreEntry
 from models import (
     Match, MatchResult, Registration, Tournament, TournamentAnnouncement, TournamentStaff,
+    UserProfile,
 )
 from models.entities import _generate_invite_code
 
@@ -2078,145 +2079,157 @@ class TournamentService:
         if user is None:
             raise NotFoundError(f"Pengguna {user_id} tidak ditemukan")
 
+        profile = self.repo.db.get(UserProfile, user_id)
+        sees_all = viewer is not None and (viewer.id == user_id or viewer.role == "admin")
+        tournaments_hidden = (
+            bool(profile and getattr(profile, "hide_tournament_history", False))
+            and not sees_all
+        )
+        matches_hidden = (
+            bool(profile and getattr(profile, "hide_match_history", False))
+            and not sees_all
+        )
+
         team_ids = self.repo.list_user_team_ids(user_id)
         team_map = {tid: self.repo.get_team(tid) for tid in team_ids}
 
         tournaments = []
-        for reg in self.repo.list_user_registrations(user_id):
-            t = self.repo.get_tournament(reg.tournament_id)
-            if t is None:
-                continue
-            tournaments.append(
-                {
-                    "tournament_id": t.id,
-                    "tournament_name": t.name,
-                    "game_id": t.game_id,
-                    "format": t.format,
-                    "status": t.status,
-                    "participation_type": "individual",
-                    "team_id": None,
-                    "team_name": None,
-                    "registered_at": reg.created_at,
-                }
-            )
-        for reg in self.repo.list_team_registrations_for_teams(team_ids):
-            t = self.repo.get_tournament(reg.tournament_id)
-            if t is None:
-                continue
-            team = team_map.get(reg.team_id)
-            tournaments.append(
-                {
-                    "tournament_id": t.id,
-                    "tournament_name": t.name,
-                    "game_id": t.game_id,
-                    "format": t.format,
-                    "status": t.status,
-                    "participation_type": "team",
-                    "team_id": reg.team_id,
-                    "team_name": team.name if team else None,
-                    "registered_at": reg.created_at,
-                }
-            )
+        if not tournaments_hidden:
+            for reg in self.repo.list_user_registrations(user_id):
+                t = self.repo.get_tournament(reg.tournament_id)
+                if t is None:
+                    continue
+                tournaments.append(
+                    {
+                        "tournament_id": t.id,
+                        "tournament_name": t.name,
+                        "game_id": t.game_id,
+                        "format": t.format,
+                        "status": t.status,
+                        "participation_type": "individual",
+                        "team_id": None,
+                        "team_name": None,
+                        "registered_at": reg.created_at,
+                    }
+                )
+            for reg in self.repo.list_team_registrations_for_teams(team_ids):
+                t = self.repo.get_tournament(reg.tournament_id)
+                if t is None:
+                    continue
+                team = team_map.get(reg.team_id)
+                tournaments.append(
+                    {
+                        "tournament_id": t.id,
+                        "tournament_name": t.name,
+                        "game_id": t.game_id,
+                        "format": t.format,
+                        "status": t.status,
+                        "participation_type": "team",
+                        "team_id": reg.team_id,
+                        "team_name": team.name if team else None,
+                        "registered_at": reg.created_at,
+                    }
+                )
 
         matches = []
-        for m in self.repo.list_user_individual_matches(user_id):
-            t = self.repo.get_tournament(m.tournament_id)
-            result = self.repo.latest_result(m.id)
-            score_p1 = result.score_p1 if result else None
-            score_p2 = result.score_p2 if result else None
-            placement = kills = points = None
-            if t is not None and t.format == "battle_royale_points":
-                score_p1 = score_p2 = None
-                entries = (result.details or {}).get("entries", []) if result else []
-                entry = next((e for e in entries if e.get("participant_id") == user_id), None)
-                if entry is not None:
-                    placement = entry.get("placement")
-                    kills = entry.get("kills")
-                    points = entry.get("points")
-                outcome = "win" if placement == 1 else ("played" if m.status == "verified" else "pending")
-            elif m.status != "verified":
-                outcome = "pending"
-            elif m.winner_id is None:
-                outcome = "draw"
-            elif m.winner_id == user_id:
-                outcome = "win"
-            else:
-                outcome = "loss"
-            if (t is None or t.format != "battle_royale_points") and m.player2_id == user_id:
-                score_p1, score_p2 = score_p2, score_p1
-            matches.append(
-                {
-                    "match_id": m.id,
-                    "tournament_id": m.tournament_id,
-                    "tournament_name": t.name if t else "",
-                    "round_number": m.round_number,
-                    "match_number": m.match_number,
-                    "status": m.status,
-                    "participation_type": "individual",
-                    "team_id": None,
-                    "team_name": None,
-                    "outcome": outcome,
-                    "score_p1": score_p1,
-                    "score_p2": score_p2,
-                    "placement": placement,
-                    "kills": kills,
-                    "points": points,
-                }
-            )
+        if not matches_hidden:
+            for m in self.repo.list_user_individual_matches(user_id):
+                t = self.repo.get_tournament(m.tournament_id)
+                result = self.repo.latest_result(m.id)
+                score_p1 = result.score_p1 if result else None
+                score_p2 = result.score_p2 if result else None
+                placement = kills = points = None
+                if t is not None and t.format == "battle_royale_points":
+                    score_p1 = score_p2 = None
+                    entries = (result.details or {}).get("entries", []) if result else []
+                    entry = next((e for e in entries if e.get("participant_id") == user_id), None)
+                    if entry is not None:
+                        placement = entry.get("placement")
+                        kills = entry.get("kills")
+                        points = entry.get("points")
+                    outcome = "win" if placement == 1 else ("played" if m.status == "verified" else "pending")
+                elif m.status != "verified":
+                    outcome = "pending"
+                elif m.winner_id is None:
+                    outcome = "draw"
+                elif m.winner_id == user_id:
+                    outcome = "win"
+                else:
+                    outcome = "loss"
+                if (t is None or t.format != "battle_royale_points") and m.player2_id == user_id:
+                    score_p1, score_p2 = score_p2, score_p1
+                matches.append(
+                    {
+                        "match_id": m.id,
+                        "tournament_id": m.tournament_id,
+                        "tournament_name": t.name if t else "",
+                        "round_number": m.round_number,
+                        "match_number": m.match_number,
+                        "status": m.status,
+                        "participation_type": "individual",
+                        "team_id": None,
+                        "team_name": None,
+                        "outcome": outcome,
+                        "score_p1": score_p1,
+                        "score_p2": score_p2,
+                        "placement": placement,
+                        "kills": kills,
+                        "points": points,
+                    }
+                )
 
-        team_id_set = set(team_ids)
-        for m in self.repo.list_matches_for_teams(team_ids):
-            t = self.repo.get_tournament(m.tournament_id)
-            result = self.repo.latest_result(m.id)
-            score_p1 = result.score_p1 if result else None
-            score_p2 = result.score_p2 if result else None
-            placement = kills = points = None
-            my_team_id = m.team1_id if m.team1_id in team_id_set else (
-                m.team2_id if m.team2_id in team_id_set else None
-            )
-            if t is not None and t.format == "battle_royale_points":
-                score_p1 = score_p2 = None
-                entries = (result.details or {}).get("entries", []) if result else []
-                entry = next((e for e in entries if e.get("participant_id") in team_id_set), None)
-                if entry is not None:
-                    my_team_id = entry.get("participant_id")
-                    placement = entry.get("placement")
-                    kills = entry.get("kills")
-                    points = entry.get("points")
-                outcome = "win" if placement == 1 else ("played" if m.status == "verified" else "pending")
-            elif m.status != "verified":
-                outcome = "pending"
-            elif m.winner_team_id is None:
-                outcome = "draw"
-            elif m.winner_team_id in team_id_set:
-                outcome = "win"
-            else:
-                outcome = "loss"
-            if (t is None or t.format != "battle_royale_points") and my_team_id == m.team2_id:
-                score_p1, score_p2 = score_p2, score_p1
-            team = team_map.get(my_team_id) if my_team_id is not None else None
-            matches.append(
-                {
-                    "match_id": m.id,
-                    "tournament_id": m.tournament_id,
-                    "tournament_name": t.name if t else "",
-                    "round_number": m.round_number,
-                    "match_number": m.match_number,
-                    "status": m.status,
-                    "participation_type": "team",
-                    "team_id": my_team_id,
-                    "team_name": team.name if team else None,
-                    "outcome": outcome,
-                    "score_p1": score_p1,
-                    "score_p2": score_p2,
-                    "placement": placement,
-                    "kills": kills,
-                    "points": points,
-                }
-            )
+            team_id_set = set(team_ids)
+            for m in self.repo.list_matches_for_teams(team_ids):
+                t = self.repo.get_tournament(m.tournament_id)
+                result = self.repo.latest_result(m.id)
+                score_p1 = result.score_p1 if result else None
+                score_p2 = result.score_p2 if result else None
+                placement = kills = points = None
+                my_team_id = m.team1_id if m.team1_id in team_id_set else (
+                    m.team2_id if m.team2_id in team_id_set else None
+                )
+                if t is not None and t.format == "battle_royale_points":
+                    score_p1 = score_p2 = None
+                    entries = (result.details or {}).get("entries", []) if result else []
+                    entry = next((e for e in entries if e.get("participant_id") in team_id_set), None)
+                    if entry is not None:
+                        my_team_id = entry.get("participant_id")
+                        placement = entry.get("placement")
+                        kills = entry.get("kills")
+                        points = entry.get("points")
+                    outcome = "win" if placement == 1 else ("played" if m.status == "verified" else "pending")
+                elif m.status != "verified":
+                    outcome = "pending"
+                elif m.winner_team_id is None:
+                    outcome = "draw"
+                elif m.winner_team_id in team_id_set:
+                    outcome = "win"
+                else:
+                    outcome = "loss"
+                if (t is None or t.format != "battle_royale_points") and my_team_id == m.team2_id:
+                    score_p1, score_p2 = score_p2, score_p1
+                team = team_map.get(my_team_id) if my_team_id is not None else None
+                matches.append(
+                    {
+                        "match_id": m.id,
+                        "tournament_id": m.tournament_id,
+                        "tournament_name": t.name if t else "",
+                        "round_number": m.round_number,
+                        "match_number": m.match_number,
+                        "status": m.status,
+                        "participation_type": "team",
+                        "team_id": my_team_id,
+                        "team_name": team.name if team else None,
+                        "outcome": outcome,
+                        "score_p1": score_p1,
+                        "score_p2": score_p2,
+                        "placement": placement,
+                        "kills": kills,
+                        "points": points,
+                    }
+                )
 
         # draft dan turnamen privat hanya terlihat oleh pemiliknya atau admin
-        sees_all = viewer is not None and (viewer.id == user_id or viewer.role == "admin")
         hosted = [
             {
                 "tournament_id": t.id,
@@ -2237,6 +2250,8 @@ class TournamentService:
             "hosted_tournaments": hosted,
             "tournaments": tournaments,
             "matches": matches,
+            "tournaments_hidden": tournaments_hidden,
+            "matches_hidden": matches_hidden,
         }
 
     def report_data(self, tournament_id: int) -> dict:
@@ -2447,10 +2462,21 @@ class TournamentService:
         return match
 
     # ---------- E5: trophy case ----------
-    def get_user_trophies(self, user_id: int) -> list[dict]:
+    def get_user_trophies(
+        self,
+        user_id: int,
+        viewer=None,
+        *,
+        respect_privacy: bool = False,
+    ) -> list[dict]:
         user = self.repo.get_user(user_id)
         if user is None:
             raise NotFoundError(f"Pengguna {user_id} tidak ditemukan")
+        if respect_privacy:
+            profile = self.repo.db.get(UserProfile, user_id)
+            sees_all = viewer is not None and (viewer.id == user_id or viewer.role == "admin")
+            if profile is not None and getattr(profile, "hide_trophies", False) and not sees_all:
+                return []
         team_ids = self.repo.list_user_team_ids(user_id)
         team_id_set = set(team_ids)
         finished = self.repo.list_user_finished_tournaments(user_id, team_ids)

@@ -664,6 +664,8 @@ class UserHistoryOut(BaseModel):
     username: str
     tournaments: list[UserHistoryTournament]
     matches: list[UserHistoryMatch]
+    tournaments_hidden: bool = False
+    matches_hidden: bool = False
 
 
 class ReportOut(BaseModel):
@@ -786,6 +788,10 @@ class ProfileUpdate(BaseModel):
     avatar_url: str | None = Field(default=None, max_length=255)
     banner_url: str | None = Field(default=None, max_length=255)
     favorite_game_id: int | None = Field(default=None, gt=0)
+    hide_match_history: bool | None = None
+    hide_game_accounts: bool | None = None
+    hide_tournament_history: bool | None = None
+    hide_trophies: bool | None = None
 
     @field_validator("avatar_url", "banner_url")
     @classmethod
@@ -838,6 +844,10 @@ class UserProfileOut(BaseModel):
     tournaments_played: int = 0
     wins: int = 0
     is_following: bool = False
+    hide_match_history: bool = False
+    hide_game_accounts: bool = False
+    hide_tournament_history: bool = False
+    hide_trophies: bool = False
     trophies: list[TrophyOut] = Field(default_factory=list)
     created_at: datetime | None = None
 

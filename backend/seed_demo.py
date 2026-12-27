@@ -10,6 +10,7 @@ import random
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from business_logic.anti_abuse import AntiAbusePolicy
 from business_logic.notifier import InMemoryNotifier
 from business_logic.tournament_service import TournamentService
 from data_access.repository import TournamentRepository
@@ -98,6 +99,7 @@ def _users(db: Session) -> list[User]:
         user = db.scalars(select(User).where(User.email == email)).first()
         if user is None:
             user = _get_or_create_user(db, f"tmp_demo{i + 1:03d}", email, "user", pw_hash)
+        user.email_verified = True
         _rename(db, user, NICKNAMES[i])
         _ensure_profile(db, user, user.username, "Pemain demo BattleHub.", None, None)
         users.append(user)
@@ -221,13 +223,18 @@ def seed_demo(db: Session) -> dict[str, int]:
     organizer = _get_or_create_user(
         db, "panitia_demo", "panitia.demo@battlehub.id", "user", hash_password(DEMO_PASSWORD)
     )
+    organizer.email_verified = True
     teams = {
         "mobile legends": _teams(db, find("mobile legends"), users, 0),
         "valorant": _teams(db, find("valorant"), users, TEAMS_PER_GAME * TEAM_SIZE),
     }
     db.commit()
 
-    service = TournamentService(TournamentRepository(db), InMemoryNotifier())
+    service = TournamentService(
+        TournamentRepository(db),
+        InMemoryNotifier(),
+        policy=AntiAbusePolicy(strict_guards=False),
+    )
     for spec in PLAN:
         _run(service, db, spec, find(spec[1]), organizer, users, teams.get(spec[1]), rng)
 

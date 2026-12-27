@@ -948,14 +948,14 @@ class PostOut(BaseModel):
     is_hidden: bool = False
     hidden_reason: str | None = None
     likes_count: int = 0
+    comments_count: int = 0
+    liked_by_me: bool = False
+    created_at: datetime | None = None
 
 
 class PostVisibilityUpdate(BaseModel):
     is_hidden: bool
     reason: str | None = Field(default=None, max_length=255)
-    comments_count: int = 0
-    liked_by_me: bool = False
-    created_at: datetime | None = None
 
 
 class PostDetailOut(PostOut):

@@ -2,7 +2,7 @@ import os
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 def default_strict_guards() -> bool:
@@ -15,7 +15,7 @@ def normalize_text(text: str) -> str:
 
 @dataclass(frozen=True)
 class AntiAbusePolicy:
-    strict_guards: bool = True
+    strict_guards: bool = field(default_factory=default_strict_guards)
     max_teams_per_game: int = 1
     max_teams_total: int = 5
     max_pending_join_requests: int = 3

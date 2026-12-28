@@ -380,7 +380,7 @@ export default function ChatPage() {
     };
   }, [user, token, bumpRoomToTop, scrollToBottom]);
 
-  // Ganti channel cukup leave/join room pada socket yang sama.
+  // Muat riwayat pesan hanya saat channel atau user berubah (tidak refetch saat ws-token terisi).
   useEffect(() => {
     if (!activeRoom || !user) return;
     let mounted = true;
@@ -407,6 +407,15 @@ export default function ChatPage() {
         }
       });
 
+    return () => {
+      mounted = false;
+    };
+  }, [activeRoom?.id, user?.id, scrollToBottom]);
+
+  // Ganti channel cukup leave/join room pada socket yang sama (tanpa refetch history ganda).
+  useEffect(() => {
+    if (!activeRoom || !user) return;
+    let mounted = true;
     const socket = socketRef.current;
     const targetId = roomTargetId(activeRoom);
 
@@ -418,7 +427,7 @@ export default function ChatPage() {
       }
       socket.emit(
         "join_chat_room",
-        { roomType: activeRoom.room_type, targetId },
+        { roomType: activeRoom.room_type, targetId, skipHistory: true },
         (ack?: { ok?: boolean; wsRoom?: string; error?: string }) => {
           if (!mounted) return;
           if (!ack?.ok) {
@@ -445,7 +454,7 @@ export default function ChatPage() {
         joinedWsRoomRef.current = null;
       }
     };
-  }, [activeRoom, user, token, scrollToBottom]);
+  }, [activeRoom?.id, activeRoom?.room_type, user?.id, token]);
 
   async function handleLoadOlder() {
     if (!activeRoom || loadingOlder || !hasMoreMessages) return;

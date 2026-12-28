@@ -375,15 +375,15 @@ class ChatService:
                     member_ids.add(s.user_id)
 
         avatars = self._avatar_map(member_ids)
-        members: list[dict] = []
-        for mid in member_ids:
-            u = self.repo.get_user(mid)
-            if u is not None:
-                members.append({
-                    "user_id": u.id,
-                    "username": u.username,
-                    "avatar_url": avatars.get(u.id),
-                })
+        user_map = self.repo.get_users_by_ids(member_ids)
+        members: list[dict] = [
+            {
+                "user_id": u.id,
+                "username": u.username,
+                "avatar_url": avatars.get(u.id),
+            }
+            for u in user_map.values()
+        ]
         members.sort(key=lambda m: m["username"].lower())
         return members
 

@@ -148,6 +148,7 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        max_age=3600,
     )
 
     audit_all_gets = os.getenv("AUDIT_LOG_ALL_GETS", "false").lower() in ("1", "true", "yes")

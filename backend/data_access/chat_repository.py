@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from models import ChatMessage, ChatRoom, ChatRoomMute
 
@@ -48,6 +48,7 @@ class ChatRepository:
     def list_for_room(self, room_id: int, limit: int, offset: int = 0) -> list[ChatMessage]:
         stmt = (
             select(ChatMessage)
+            .options(joinedload(ChatMessage.sender))
             .where(ChatMessage.room_id == room_id)
             .order_by(ChatMessage.id.desc())
             .offset(offset)
@@ -63,6 +64,7 @@ class ChatRepository:
         pattern = f"%{query}%"
         stmt = (
             select(ChatMessage)
+            .options(joinedload(ChatMessage.sender))
             .where(ChatMessage.room_id.in_(room_ids), ChatMessage.content.ilike(pattern))
             .order_by(ChatMessage.id.desc())
             .limit(limit)

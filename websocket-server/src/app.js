@@ -203,7 +203,7 @@ function createRealtimeServer(options = {}) {
     });
 
     // helper join room multi-tipe terverifikasi FastAPI
-    async function joinVerifiedRoom(roomType, targetId, ack) {
+    async function joinVerifiedRoom(roomType, targetId, ack, options = {}) {
       const n = validId(targetId);
       if (!socket.data.user || !n) {
         return reply(ack, { ok: false, error: "Login diperlukan dan ID room harus valid" });
@@ -218,14 +218,17 @@ function createRealtimeServer(options = {}) {
           return reply(ack, { ok: false, status: roomRes.status, error: await errorMessage(roomRes) });
         }
         const room = await roomRes.json();
-        const histRes = await callApi(
-          `/api/chat/rooms/${room.id}/messages?limit=50`,
-          socket.data.auth || socket.data.token
-        );
-        if (!histRes.ok) {
-          return reply(ack, { ok: false, status: histRes.status, error: await errorMessage(histRes) });
+        let history = [];
+        if (!options.skipHistory) {
+          const histRes = await callApi(
+            `/api/chat/rooms/${room.id}/messages?limit=50`,
+            socket.data.auth || socket.data.token
+          );
+          if (!histRes.ok) {
+            return reply(ack, { ok: false, status: histRes.status, error: await errorMessage(histRes) });
+          }
+          history = await histRes.json();
         }
-        const history = await histRes.json();
         const wsRoom = targetRoomName(roomType, n);
         socket.join(wsRoom);
         return reply(ack, { ok: true, room, wsRoom, history });
@@ -245,10 +248,11 @@ function createRealtimeServer(options = {}) {
     socket.on("join_chat_room", (params, ack) => {
       const roomType = params && params.roomType;
       const targetId = params && params.targetId;
+      const skipHistory = Boolean(params && params.skipHistory);
       if (!["match", "tournament", "team"].includes(roomType)) {
         return reply(ack, { ok: false, error: "Tipe room tidak valid" });
       }
-      return joinVerifiedRoom(roomType, targetId, ack);
+      return joinVerifiedRoom(roomType, targetId, ack, { skipHistory });
     });
     socket.on("leave_chat_room", (wsRoom, ack) => {
       if (typeof wsRoom === "string" && ROOM_PATTERN.test(wsRoom)) {

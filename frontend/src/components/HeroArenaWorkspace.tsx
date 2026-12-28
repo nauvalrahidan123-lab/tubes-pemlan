@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ChevronDown, Gamepad2, MessageCircle, Search, Trophy, X } from "lucide-react";
 import { formatDateOnly, formatTournamentFormat, getGameTheme } from "@/lib/format";
@@ -181,12 +182,14 @@ export function HeroArenaWorkspace({
                           "linear-gradient(to right, transparent 0%, rgba(0,0,0,0.35) 16%, rgba(0,0,0,0.95) 36%, rgba(0,0,0,0.95) 64%, rgba(0,0,0,0.35) 84%, transparent 100%)",
                       }}
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
+                      <Image
                         src={gameTheme.bannerSrc}
                         alt=""
-                        loading="lazy"
-                        className="tournament-row-banner h-full w-full object-cover object-[center_28%]"
+                        fill
+                        sizes="(max-width: 640px) 1px, 420px"
+                        quality={65}
+                        unoptimized={gameTheme.bannerSrc.endsWith(".svg")}
+                        className="tournament-row-banner object-cover object-[center_28%]"
                       />
                     </div>
                   ) : null}

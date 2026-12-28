@@ -239,6 +239,26 @@ def get_ws_token(request: Request, user: User = Depends(get_current_user)):
     return TokenResponse(access_token=token)
 
 
+@router.get("/auth/session", tags=["Auth"])
+def get_session_status(user: User | None = Depends(get_optional_current_user),
+                       svc: SocialService = Depends(get_social_service)):
+    if user is None:
+        return {"authenticated": False, "user": None}
+    prof = svc.social_repo.get_profile(user.id)
+    return {
+        "authenticated": True,
+        "user": {
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "role": user.role,
+            "is_active": user.is_active,
+            "email_verified": bool(getattr(user, "email_verified", False)),
+            "avatar_url": prof.avatar_url if prof is not None else None,
+        },
+    }
+
+
 @router.get("/auth/me", response_model=UserOut, tags=["Auth"])
 def me(user: User = Depends(get_current_user),
        svc: SocialService = Depends(get_social_service)):

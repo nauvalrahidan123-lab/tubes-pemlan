@@ -7,11 +7,34 @@ import { Bell, LogOut, Menu, Moon, Search, Sun, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useTheme } from "@/lib/theme";
-import { createBattleHubSocket } from "@/lib/ws";
 import type { GlobalSearchOut, NotificationOut } from "@/lib/types";
 import { BattleHubLogo } from "@/components/BattleHubLogo";
 import { StatusBadge } from "@/components/StatusBadge";
 import { UserAvatar } from "@/components/UserAvatar";
+
+function ThemeToggleButton() {
+  const { theme, toggleTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const isLight = mounted && theme === "light";
+  const label = isLight ? "Ganti ke Dark Mode" : "Ganti ke Light Mode";
+
+  return (
+    <button
+      type="button"
+      onClick={toggleTheme}
+      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.14] bg-white/[0.05] text-[#CBD2DC] transition-colors hover:border-white/[0.24] hover:text-white"
+      aria-label={label}
+      title={label}
+    >
+      {isLight ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+    </button>
+  );
+}
 
 const PRIMARY_LINKS = [
   { href: "/tournaments", label: "Turnamen" },
@@ -23,13 +46,7 @@ const PRIMARY_LINKS = [
 export function Navbar() {
   const pathname = usePathname();
   const { user, token, logout } = useAuth();
-  const { theme, toggleTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
   const [unreadCount, setUnreadCount] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -116,17 +133,29 @@ export function Navbar() {
 
   useEffect(() => {
     if (!user) return;
+    let cancelled = false;
+    let socket: { disconnect: () => void } | null = null;
     const handleUpdated = () => {
       void loadUnreadCount();
     };
     window.addEventListener("battlehub:notifications-updated", handleUpdated);
-    const socket = createBattleHubSocket(token);
-    socket.on("notification", () => {
-      setUnreadCount((prev) => prev + 1);
-    });
+
+    const timer = window.setTimeout(() => {
+      void import("@/lib/ws").then(({ createBattleHubSocket }) => {
+        if (cancelled) return;
+        const s = createBattleHubSocket(token);
+        s.on("notification", () => {
+          setUnreadCount((prev) => prev + 1);
+        });
+        socket = s;
+      });
+    }, 1000);
+
     return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
       window.removeEventListener("battlehub:notifications-updated", handleUpdated);
-      socket.disconnect();
+      socket?.disconnect();
     };
   }, [user, token, loadUnreadCount]);
 
@@ -146,7 +175,7 @@ export function Navbar() {
   return (
     <header ref={searchContainerRef} className="pointer-events-none sticky top-3 z-50 px-4 sm:px-6 lg:px-8">
       <div
-        className="navbar-pill pointer-events-auto relative mx-auto flex h-[52px] max-w-[1180px] items-center justify-between gap-3 rounded-full border border-white/[0.15] bg-[#0B0D14]/65 px-3 pl-4 backdrop-blur-2xl backdrop-saturate-150"
+        className="navbar-pill pointer-events-auto relative mx-auto flex h-[52px] max-w-[1180px] items-center justify-between gap-3 rounded-full border border-white/[0.15] bg-[#0B0D14]/65 px-3 pl-4 backdrop-blur-md md:backdrop-blur-xl md:backdrop-saturate-150"
       >
         {/* Brand */}
         <Link href="/" className="shrink-0">
@@ -185,19 +214,7 @@ export function Navbar() {
 
         {/* Right Actions */}
         <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.14] bg-white/[0.05] text-[#CBD2DC] transition-colors hover:border-white/[0.24] hover:text-white"
-            aria-label={mounted && theme === "light" ? "Ganti ke Dark Mode" : "Ganti ke Light Mode"}
-            title={mounted && theme === "light" ? "Ganti ke Dark Mode" : "Ganti ke Light Mode"}
-          >
-            {mounted && theme === "light" ? (
-              <Moon className="h-3.5 w-3.5" />
-            ) : (
-              <Sun className="h-3.5 w-3.5" />
-            )}
-          </button>
+          <ThemeToggleButton />
           <button
             type="button"
             onClick={() => setSearchOpen((v) => !v)}

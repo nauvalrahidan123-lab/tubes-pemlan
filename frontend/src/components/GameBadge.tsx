@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { getGameTheme } from "@/lib/format";
 
 export function GameBadge({
@@ -8,6 +9,7 @@ export function GameBadge({
   size?: "sm" | "md" | "lg";
 }) {
   const theme = getGameTheme(name);
+  const px = size === "sm" ? 36 : size === "lg" ? 56 : 44;
   const dim =
     size === "sm" ? "h-9 w-9" : size === "lg" ? "h-14 w-14" : "h-11 w-11";
 
@@ -17,9 +19,14 @@ export function GameBadge({
       className={`game-badge-shell flex shrink-0 items-center justify-center overflow-hidden rounded-lg border backdrop-blur-md ${dim} ${theme.borderClass} ${theme.bgTintClass}`}
     >
       {theme.logoSrc ? (
-        <img
+        <Image
           src={theme.logoSrc}
           alt={name || theme.monogram}
+          width={px}
+          height={px}
+          sizes={`${px}px`}
+          quality={80}
+          unoptimized={theme.logoSrc.endsWith(".svg")}
           className={`h-full w-full ${
             theme.fullBleedLogo
               ? "rounded-[6px] object-cover p-0.5"

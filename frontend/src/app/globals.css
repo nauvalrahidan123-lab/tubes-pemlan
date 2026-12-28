@@ -4,8 +4,6 @@
 
 :root {
   color-scheme: dark;
-  --font-sans: "Plus Jakarta Sans";
-  --font-mono: "JetBrains Mono";
   --bracket-line: rgba(255, 255, 255, 0.18);
   --bracket-line-done: rgba(52, 211, 153, 0.55);
   --backdrop-grid: rgba(255, 255, 255, 0.032);
@@ -29,11 +27,11 @@ body {
     radial-gradient(ellipse 85% 45% at 50% -15%, rgba(255, 255, 255, 0.045), transparent 70%);
   background-repeat: no-repeat;
   color: #F4F6F8;
-  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-sans), "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 }
 
 h1, h2, h3, h4 {
-  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-sans), "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   letter-spacing: -0.02em;
 }
 

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from business_logic.anti_abuse import AntiAbusePolicy
+from business_logic.media_storage import delete_media_file
 from business_logic.exceptions import (
     BusinessRuleError,
     InvalidInputError,
@@ -20,13 +21,7 @@ _TEAM_LOGOS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "t
 
 
 def _delete_local_team_logo(logo_url: str | None) -> None:
-    if not logo_url or not logo_url.startswith("/uploads/teams/") or ".." in logo_url:
-        return
-    clean = logo_url.split("#", 1)[0].split("?", 1)[0]
-    filename = clean.removeprefix("/uploads/teams/")
-    if not filename or "/" in filename or "\\" in filename:
-        return
-    (_TEAM_LOGOS_UPLOAD_DIR / filename).unlink(missing_ok=True)
+    delete_media_file(logo_url, "teams", _TEAM_LOGOS_UPLOAD_DIR)
 
 
 class TeamService:

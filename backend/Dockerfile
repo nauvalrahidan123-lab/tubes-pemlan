@@ -13,11 +13,11 @@ RUN useradd --create-home --shell /usr/sbin/nologin appuser
 COPY backend /app/backend
 COPY database /app/database
 
-RUN mkdir -p /app/backend/uploads && chown -R appuser:appuser /app/backend/uploads
+RUN mkdir -p /app/backend/uploads /app/logs && chown -R appuser:appuser /app/backend/uploads /app/logs
 
 WORKDIR /app/backend
 USER appuser
 
 EXPOSE 8000
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips=${FORWARDED_ALLOW_IPS:-*}"]

@@ -30,6 +30,10 @@ if not database_url:
         "DATABASE_URL belum dikonfigurasi. Set environment variable DATABASE_URL "
         "sebelum menjalankan migrasi Alembic."
     )
+if database_url.startswith("postgres://"):
+    database_url = "postgresql+psycopg2://" + database_url.removeprefix("postgres://")
+elif database_url.startswith("postgresql://"):
+    database_url = "postgresql+psycopg2://" + database_url.removeprefix("postgresql://")
 config.set_main_option("sqlalchemy.url", database_url)
 target_metadata = Base.metadata
 

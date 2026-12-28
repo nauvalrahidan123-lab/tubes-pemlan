@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 
 from fastapi import FastAPI, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
@@ -110,7 +110,7 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
     app = FastAPI(
         title="BattleHub API",
         version="1.0.0",
-        docs_url="/docs" if enable_docs else None,
+        docs_url=None,
         redoc_url="/redoc" if enable_docs else None,
         openapi_url="/openapi.json" if enable_docs else None,
     )
@@ -268,8 +268,62 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
         else (Path(__file__).resolve().parent / "uploads")
     )
     app.state.uploads_dir = resolved_uploads_dir
+    app.state.custom_uploads_dir = uploads_dir is not None
     (resolved_uploads_dir / "evidence").mkdir(parents=True, exist_ok=True)
     app.mount("/uploads", StaticFiles(directory=str(resolved_uploads_dir)), name="uploads")
+
+    @app.get("/", include_in_schema=False)
+    def root():
+        return {
+            "service": "BattleHub API",
+            "status": "ok",
+            "docs": "/docs" if enable_docs else None,
+            "health": "/health",
+        }
+
+    if enable_docs:
+        @app.get("/docs", include_in_schema=False)
+        def swagger_ui_docs():
+            html = """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BattleHub API - Swagger UI</title>
+  <link rel="icon" type="image/png" href="https://fastapi.tiangolo.com/img/favicon.png" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.18.2/swagger-ui.min.css"
+        onerror="this.onerror=null;this.href='https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui.css';" />
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script>
+    function initSwagger() {
+      window.ui = SwaggerUIBundle({
+        url: "/openapi.json",
+        dom_id: "#swagger-ui",
+        layout: "BaseLayout",
+        deepLinking: true,
+        showExtensions: true,
+        showCommonExtensions: true,
+        presets: [
+          SwaggerUIBundle.presets.apis,
+          SwaggerUIBundle.SwaggerUIStandalonePreset,
+        ],
+      });
+    }
+    function loadFallbackSwagger() {
+      var s = document.createElement("script");
+      s.src = "https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui-bundle.js";
+      s.onload = initSwagger;
+      document.body.appendChild(s);
+    }
+  </script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.18.2/swagger-ui-bundle.min.js"
+          onload="if (typeof SwaggerUIBundle !== 'undefined') { initSwagger(); } else { loadFallbackSwagger(); }"
+          onerror="loadFallbackSwagger();"></script>
+</body>
+</html>"""
+            return HTMLResponse(content=html)
 
     @app.get("/health")
     def health():

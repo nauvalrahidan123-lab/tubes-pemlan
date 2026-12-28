@@ -689,7 +689,7 @@ export default function UserProfilePage() {
 
   if (!profile) {
     return (
-      <div className="mx-auto max-w-4xl space-y-5">
+      <div className="mx-auto w-full min-w-0 max-w-4xl space-y-5">
         {error ? (
           <div className="surface-panel p-8 text-center text-sm text-[#FF858F]">{error}</div>
         ) : (
@@ -748,7 +748,7 @@ export default function UserProfilePage() {
   const heroBannerSrc = customBannerSrc || favGameTheme.bannerSrc;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
+    <div className="mx-auto w-full min-w-0 max-w-4xl space-y-5">
       <div className="pointer-events-none fixed right-4 top-20 z-[100] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2">
         <Toast type="success" message={message} onClose={setMessage} />
         <Toast type="error" message={error} onClose={setError} />
@@ -1200,10 +1200,10 @@ export default function UserProfilePage() {
 
       {/* TAB: RINGKASAN */}
       {tab === "overview" ? (
-        <div className="space-y-5">
-          <div className="grid gap-5 lg:grid-cols-2">
+        <div className="min-w-0 space-y-5">
+          <div className="grid min-w-0 gap-5 lg:grid-cols-2">
           {/* Trophy Case */}
-          <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
+          <section className="min-w-0 space-y-3 overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4 sm:p-5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
@@ -1255,7 +1255,7 @@ export default function UserProfilePage() {
                     <Link
                       key={`${tr.tournament_id}-${tr.rank}-${tr.team_id ?? "solo"}`}
                       href={`/tournaments/${tr.tournament_id}`}
-                      className={`trophy-card-${tier} group relative flex items-center justify-between gap-3 overflow-hidden rounded-xl border px-4 py-3.5 text-xs transition-all duration-200 hover:-translate-y-0.5`}
+                      className={`trophy-card-${tier} group relative flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-xl border px-3 py-2.5 text-xs transition-all duration-200 hover:-translate-y-0.5 sm:gap-3 sm:px-4 sm:py-3.5`}
                     >
                       {/* Bottom metallic light wave & subtle diagonal gleam */}
                       <span
@@ -1266,16 +1266,16 @@ export default function UserProfilePage() {
                         aria-hidden="true"
                         className="pointer-events-none absolute -right-6 -top-10 h-28 w-28 rotate-12 bg-gradient-to-b from-white/[0.16] to-transparent opacity-55 blur-lg transition-opacity group-hover:opacity-90"
                       />
-                      <div className="relative z-10 flex min-w-0 items-center gap-3.5">
+                      <div className="relative z-10 flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3.5">
                         {/* Sculpted metallic cup framed by real leafed laurel wreath */}
-                        <div className={`trophy-laurel-${tier} relative flex h-14 w-14 shrink-0 items-center justify-center`}>
-                          <LaurelWreathSvg className="h-14 w-14 drop-shadow-[0_0_10px_currentColor]" />
-                          <span className="absolute -translate-y-0.5">
+                        <div className={`trophy-laurel-${tier} relative flex h-11 w-11 shrink-0 items-center justify-center sm:h-14 sm:w-14`}>
+                          <LaurelWreathSvg className="h-11 w-11 drop-shadow-[0_0_10px_currentColor] sm:h-14 sm:w-14" />
+                          <span className="absolute -translate-y-0.5 scale-75 sm:scale-100">
                             <MetallicTrophySvg tier={tier} />
                           </span>
                         </div>
-                        <div className="min-w-0">
-                          <div className="truncate text-[15px] font-bold tracking-tight">
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[13px] font-bold tracking-tight sm:text-[15px]">
                             {tr.tournament_name}
                           </div>
                           <div className="mt-0.5 truncate text-[11px] opacity-80">
@@ -1286,9 +1286,9 @@ export default function UserProfilePage() {
                       </div>
 
                       {/* Rank framed by real leafed laurel wreath */}
-                      <div className={`trophy-laurel-${tier} relative z-10 flex h-12 w-12 shrink-0 items-center justify-center`}>
-                        <LaurelWreathSvg className="h-12 w-12 opacity-95" />
-                        <span className="absolute -translate-y-0.5 font-mono text-sm font-black tracking-tight drop-shadow-[0_0_8px_currentColor]">
+                      <div className={`trophy-laurel-${tier} relative z-10 flex h-10 w-10 shrink-0 items-center justify-center sm:h-12 sm:w-12`}>
+                        <LaurelWreathSvg className="h-10 w-10 opacity-95 sm:h-12 sm:w-12" />
+                        <span className="absolute -translate-y-0.5 font-mono text-xs font-black tracking-tight drop-shadow-[0_0_8px_currentColor] sm:text-sm">
                           #{tr.rank}
                         </span>
                       </div>
@@ -1300,7 +1300,7 @@ export default function UserProfilePage() {
           </section>
 
           {/* Game Accounts (compact list with bare mini game logo & quick copy) */}
-          <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
+          <section className="min-w-0 space-y-3 overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4 sm:p-5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
@@ -1440,7 +1440,7 @@ export default function UserProfilePage() {
             const hasHosted = hostedList.length > 0;
             const activeSub = hasHosted ? tournamentSubTab : "joined";
             return (
-              <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
+              <section className="min-w-0 space-y-3 overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2">
                     <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
@@ -1503,24 +1503,24 @@ export default function UserProfilePage() {
                       <Link
                         key={t.tournament_id}
                         href={`/tournaments/${t.tournament_id}`}
-                        className="group flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs transition-colors hover:bg-white/[0.03]"
+                        className="group flex flex-col gap-2 px-4 py-3 text-xs transition-colors hover:bg-white/[0.03] sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                       >
                         <div className="flex min-w-0 items-center gap-3">
                           <GameBadge
                             name={t.game_id != null ? gameMap.get(t.game_id) : undefined}
                             size="sm"
                           />
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="truncate font-medium text-[#F4F6F8] group-hover:text-white">
                               {t.tournament_name}
                             </div>
-                            <div className="mt-0.5 text-[11px] text-[#636A75]">
+                            <div className="mt-0.5 truncate text-[11px] text-[#636A75]">
                               {formatTournamentFormat(t.format)} · {t.participants} peserta
                               {t.start_at ? ` · mulai ${formatDateOnly(t.start_at)}` : ""}
                             </div>
                           </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-3">
+                        <div className="flex shrink-0 items-center justify-between gap-3 pl-10 sm:justify-end sm:pl-0">
                           <StatusBadge status={t.status} />
                           <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
                         </div>
@@ -1540,15 +1540,15 @@ export default function UserProfilePage() {
                       <Link
                         key={`${t.tournament_id}-${t.team_id ?? "solo"}-${idx}`}
                         href={`/tournaments/${t.tournament_id}`}
-                        className="group flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs transition-colors hover:bg-white/[0.03]"
+                        className="group flex flex-col gap-2 px-4 py-3 text-xs transition-colors hover:bg-white/[0.03] sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                       >
                         <div className="flex min-w-0 items-center gap-3">
                           <GameBadge name={gameMap.get(t.game_id)} size="sm" />
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="truncate font-medium text-[#F4F6F8] group-hover:text-white">
                               {t.tournament_name}
                             </div>
-                            <div className="mt-0.5 text-[11px] text-[#636A75]">
+                            <div className="mt-0.5 truncate text-[11px] text-[#636A75]">
                               {formatTournamentFormat(t.format)} ·{" "}
                               {t.participation_type === "team" && t.team_name
                                 ? `Tim ${t.team_name}`
@@ -1557,7 +1557,7 @@ export default function UserProfilePage() {
                             </div>
                           </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-3">
+                        <div className="flex shrink-0 items-center justify-between gap-3 pl-10 sm:justify-end sm:pl-0">
                           <StatusBadge status={t.status} />
                           <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
                         </div>

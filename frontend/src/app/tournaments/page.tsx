@@ -169,36 +169,34 @@ export default function TournamentsPage() {
                   <span className="font-normal text-[#636A75]"> · {t.description}</span>
                 ) : null}
               </div>
-              <div className="inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-md border border-white/[0.06] bg-white/[0.025] px-2 py-0.5 text-[11px] text-[#9A9FA8]">
+              <div className="inline-flex max-w-full flex-nowrap items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-md border border-white/[0.06] bg-white/[0.025] px-2 py-0.5 text-[10px] text-[#9A9FA8] sm:text-[11px]">
                 <Calendar className="h-3 w-3 shrink-0 text-[#818CF8]" aria-hidden="true" />
                 {t.start_at || t.registration_close_at ? (
-                  <>
-                    {t.start_at ? <span className="whitespace-nowrap">Mulai {formatDateOnly(t.start_at)}</span> : null}
-                    {t.start_at && t.registration_close_at ? <span className="text-[#636A75]">·</span> : null}
-                    {t.registration_close_at ? (
-                      <span className="whitespace-nowrap">Tutup {formatDateOnly(t.registration_close_at)}</span>
-                    ) : null}
-                  </>
+                  <span className="truncate whitespace-nowrap">
+                    {t.start_at ? `Mulai ${formatDateOnly(t.start_at)}` : ""}
+                    {t.start_at && t.registration_close_at ? " · " : ""}
+                    {t.registration_close_at ? `Tutup ${formatDateOnly(t.registration_close_at)}` : ""}
+                  </span>
                 ) : (
-                  <span>Jadwal menyusul (TBA)</span>
+                  <span className="truncate whitespace-nowrap">Jadwal menyusul (TBA)</span>
                 )}
               </div>
             </div>
           </div>
 
           {/* Foreground Right */}
-          <div className="relative z-10 flex w-full shrink-0 items-center justify-between gap-3 border-t border-white/[0.06] pt-2.5 sm:w-auto sm:justify-end sm:gap-5 sm:border-t-0 sm:pt-0">
-            <div className="flex items-center gap-2">
+          <div className="relative z-10 flex w-full shrink-0 flex-nowrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5 sm:w-auto sm:justify-end sm:gap-5 sm:border-t-0 sm:pt-0">
+            <div className="flex min-w-0 flex-nowrap items-center gap-2">
               <StatusBadge status={t.status} />
-              <span className="format-tag rounded border border-white/[0.07] bg-white/[0.02] px-2 py-0.5 font-mono text-[10px] text-[#9A9FA8] sm:text-[11px]">
+              <span className="format-tag truncate whitespace-nowrap rounded border border-white/[0.07] bg-white/[0.02] px-2 py-0.5 font-mono text-[10px] text-[#9A9FA8] sm:text-[11px]">
                 {formatTournamentFormat(t.format)}
               </span>
             </div>
-            <div className="flex items-center gap-2 sm:gap-3">
-              <span className="text-right font-mono text-xs tabular-nums text-[#636A75] sm:w-16">
+            <div className="flex shrink-0 flex-nowrap items-center gap-2 sm:gap-3">
+              <span className="whitespace-nowrap text-right font-mono text-xs tabular-nums text-[#636A75] sm:w-16">
                 {t.max_participants} slot
               </span>
-              <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
+              <ArrowRight className="h-4 w-4 shrink-0 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
             </div>
           </div>
         </Link>
@@ -208,46 +206,46 @@ export default function TournamentsPage() {
 
   return (
     <div className="space-y-5">
-      {/* Top Bar: Search --- Game Icon & Filter --- Sort */}
-      <div className="space-y-3">
-        <div className="flex flex-col gap-2.5 md:flex-row md:items-center">
-          <div className="relative flex-1">
+      {/* Top Bar: Search --- Game Filter --- Sort (Single Row) */}
+      <div className="space-y-2.5">
+        <div className="flex flex-nowrap items-center gap-2">
+          <div className="relative min-w-0 flex-1">
             <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9A9FA8]"
+              className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
               aria-hidden="true"
             />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari turnamen..."
+              placeholder="Cari..."
               aria-label="Cari turnamen"
-              className="input-field h-10 rounded-xl pl-10 pr-9 text-xs"
+              className="input-field h-9 rounded-xl pl-8 pr-7 text-xs sm:h-10 sm:pl-9 sm:pr-8"
             />
             {searchQuery ? (
               <button
                 type="button"
                 aria-label="Hapus pencarian"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             ) : null}
           </div>
 
-          <div className="relative shrink-0">
+          <div className="relative w-[108px] shrink-0 sm:w-44 md:w-48">
             <Gamepad2
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#CBD2DC]"
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#CBD2DC]"
               aria-hidden="true"
             />
             <select
               aria-label="Filter game"
               value={gameFilter}
               onChange={(e) => setGameFilter(e.target.value)}
-              className="input-field h-10 w-full cursor-pointer appearance-none rounded-xl pl-9 pr-9 text-xs font-medium md:w-48"
+              className="input-field h-9 w-full cursor-pointer appearance-none rounded-xl pl-7 pr-6 text-[11px] font-medium sm:h-10 sm:pl-9 sm:pr-8 sm:text-xs"
             >
-              <option value="all">Semua Game</option>
+              <option value="all">Semua</option>
               {games.map((g) => (
                 <option key={g.id} value={String(g.id)}>
                   {g.name}
@@ -255,37 +253,37 @@ export default function TournamentsPage() {
               ))}
             </select>
             <ChevronDown
-              className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
+              className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[#9A9FA8]"
               aria-hidden="true"
             />
           </div>
 
-          <div className="relative shrink-0">
+          <div className="relative w-[108px] shrink-0 sm:w-44 md:w-52">
             <SlidersHorizontal
-              className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#CBD2DC]"
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#CBD2DC]"
               aria-hidden="true"
             />
             <select
               aria-label="Urutkan turnamen"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="input-field h-10 w-full cursor-pointer appearance-none rounded-xl pl-9 pr-9 text-xs font-medium md:w-52"
+              className="input-field h-9 w-full cursor-pointer appearance-none rounded-xl pl-7 pr-6 text-[11px] font-medium sm:h-10 sm:pl-9 sm:pr-8 sm:text-xs"
             >
-              <option value="newest">Urutkan: Terbaru</option>
-              <option value="schedule">Urutkan: Jadwal Terdekat</option>
-              <option value="slots">Urutkan: Slot Terbanyak</option>
-              <option value="name">Urutkan: Nama (A-Z)</option>
+              <option value="newest">Terbaru</option>
+              <option value="schedule">Terdekat</option>
+              <option value="slots">Slot</option>
+              <option value="name">A-Z</option>
             </select>
             <ChevronDown
-              className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
+              className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[#9A9FA8]"
               aria-hidden="true"
             />
           </div>
         </div>
 
-        {/* Status Filter Pills + Buat Turnamen CTA */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+        {/* Status Filter Pills + Buat Turnamen CTA (Single Row Scrollable) */}
+        <div className="flex flex-nowrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {STATUS_FILTERS.map((f) => {
               const active = statusFilter === f.value;
               return (
@@ -293,7 +291,7 @@ export default function TournamentsPage() {
                   key={f.value}
                   type="button"
                   onClick={() => setStatusFilter(f.value)}
-                  className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${active
+                  className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors sm:px-3 sm:text-xs ${active
                     ? "border-white/[0.2] bg-white/[0.1] text-[#F4F6F8]"
                     : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:border-white/[0.14] hover:text-[#F4F6F8]"
                     }`}
@@ -306,10 +304,11 @@ export default function TournamentsPage() {
           {canCreate ? (
             <Link
               href="/tournaments/new"
-              className="btn-primary rounded-full px-4 py-1.5 text-xs font-semibold"
+              className="btn-primary shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold sm:px-4"
             >
               <Plus className="h-3.5 w-3.5" />
-              Buat Turnamen
+              <span className="hidden sm:inline">Buat Turnamen</span>
+              <span className="sm:hidden">Buat</span>
             </Link>
           ) : null}
         </div>

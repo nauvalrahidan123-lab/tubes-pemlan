@@ -75,7 +75,7 @@ export function HeroArenaWorkspace({
       {/* Left 8 Cols: Tournament Schedule */}
       <div className="space-y-4 lg:col-span-8">
         <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
-          <div className="flex min-w-0 items-center gap-3 overflow-x-auto sm:gap-4">
+          <div className="flex min-w-0 flex-nowrap items-center gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-4">
             {STATUS_TABS.map((item) => {
               const active = statusTab === item.key;
               return (
@@ -104,9 +104,9 @@ export function HeroArenaWorkspace({
           </Link>
         </div>
 
-        {/* Inline Search & Game Filter */}
-        <div className="grid gap-2.5 sm:grid-cols-3">
-          <div className="relative sm:col-span-2">
+        {/* Inline Search & Game Filter (Single Row) */}
+        <div className="flex flex-nowrap items-center gap-2">
+          <div className="relative min-w-0 flex-1">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#636A75]"
               aria-hidden="true"
@@ -115,31 +115,31 @@ export function HeroArenaWorkspace({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari turnamen atau game..."
+              placeholder="Cari turnamen..."
               aria-label="Cari turnamen atau game"
-              className="input-field pl-9 pr-8 text-xs"
+              className="input-field h-9 pl-8 pr-7 text-xs sm:h-10 sm:pl-9 sm:pr-8"
             />
             {query ? (
               <button
                 type="button"
                 onClick={() => setQuery("")}
                 aria-label="Hapus pencarian"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             ) : null}
           </div>
-          <div className="relative">
+          <div className="relative w-[132px] shrink-0 sm:w-48">
             <Gamepad2
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#CBD2DC]"
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#CBD2DC]"
               aria-hidden="true"
             />
             <select
               aria-label="Filter game"
               value={gameFilter}
               onChange={(e) => setGameFilter(e.target.value)}
-              className="input-field cursor-pointer appearance-none pl-9 pr-8 text-xs font-medium"
+              className="input-field h-9 w-full cursor-pointer appearance-none pl-7 pr-6 text-[11px] font-medium sm:h-10 sm:pl-9 sm:pr-8 sm:text-xs"
             >
               <option value="all">Semua Game</option>
               {games.map((g) => (
@@ -149,7 +149,7 @@ export function HeroArenaWorkspace({
               ))}
             </select>
             <ChevronDown
-              className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
+              className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[#9A9FA8]"
               aria-hidden="true"
             />
           </div>
@@ -200,7 +200,7 @@ export function HeroArenaWorkspace({
                       <div className="truncate text-sm font-semibold text-[#F4F6F8] group-hover:text-white">
                         {t.name}
                       </div>
-                      <div className="mt-0.5 truncate text-xs text-[#636A75]">
+                      <div className="mt-0.5 truncate whitespace-nowrap text-[11px] text-[#636A75] sm:text-xs">
                         {gameName}
                         <span className="mx-1.5">·</span>
                         {formatTournamentFormat(t.format)}
@@ -214,10 +214,10 @@ export function HeroArenaWorkspace({
                     </div>
                   </div>
 
-                  <div className="relative z-10 flex w-full shrink-0 items-center justify-between gap-3.5 pl-[52px] sm:w-auto sm:justify-end sm:pl-0">
+                  <div className="relative z-10 flex w-full shrink-0 flex-nowrap items-center justify-between gap-3 pl-[52px] sm:w-auto sm:justify-end sm:pl-0">
                     <StatusBadge status={t.status} />
-                    <div className="flex items-center gap-2 sm:gap-3">
-                      <span className="text-right font-mono text-xs tabular-nums text-[#9A9FA8] sm:w-14">
+                    <div className="flex shrink-0 flex-nowrap items-center gap-2 sm:gap-3">
+                      <span className="whitespace-nowrap text-right font-mono text-xs tabular-nums text-[#9A9FA8] sm:w-14">
                         {t.max_participants} slot
                       </span>
                       <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-white" />

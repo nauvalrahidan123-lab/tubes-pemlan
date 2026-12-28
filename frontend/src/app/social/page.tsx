@@ -773,40 +773,40 @@ export default function SocialFeedPage() {
     <div className="mx-auto max-w-3xl space-y-5">
       {/* Compact Single-Row Search & Game Dropdown */}
       <div className="space-y-2.5">
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
+        <div className="flex flex-nowrap items-center gap-2">
+          <div className="relative min-w-0 flex-1">
             <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9A9FA8]"
+              className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
               aria-hidden="true"
             />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari postingan atau username pemain..."
-              className="input-field h-10 rounded-xl pl-10 pr-9 text-xs"
+              placeholder="Cari post atau @user..."
+              className="input-field h-9 rounded-xl pl-8 pr-7 text-xs sm:h-10 sm:pl-9 sm:pr-8"
             />
             {searchQuery ? (
               <button
                 type="button"
                 aria-label="Hapus pencarian"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             ) : null}
           </div>
-          <div className="relative shrink-0">
+          <div className="relative w-[132px] shrink-0 sm:w-48">
             <Gamepad2
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#CBD2DC]"
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#CBD2DC]"
               aria-hidden="true"
             />
             <select
               aria-label="Filter game"
               value={gameFilter}
               onChange={(e) => setGameFilter(e.target.value)}
-              className="input-field h-10 w-full cursor-pointer appearance-none rounded-xl pl-9 pr-9 text-xs font-medium sm:w-48"
+              className="input-field h-9 w-full cursor-pointer appearance-none rounded-xl pl-7 pr-6 text-[11px] font-medium sm:h-10 sm:pl-9 sm:pr-8 sm:text-xs"
             >
               <option value="all">Semua Game</option>
               {games.map((g) => (
@@ -816,7 +816,7 @@ export default function SocialFeedPage() {
               ))}
             </select>
             <ChevronDown
-              className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
+              className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[#9A9FA8]"
               aria-hidden="true"
             />
           </div>

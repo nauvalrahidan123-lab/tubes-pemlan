@@ -908,7 +908,7 @@ export default function SocialFeedPage() {
           <button
             type="button"
             onClick={() => setShowComposerModal(true)}
-            className="flex-1 rounded-full border border-white/[0.07] bg-white/[0.04] px-4 py-2 text-left text-sm text-[#9A9FA8] transition-colors hover:border-white/[0.14] hover:bg-white/[0.07] hover:text-[#CBD2DC]"
+            className="min-w-0 flex-1 truncate whitespace-nowrap rounded-full border border-white/[0.07] bg-white/[0.04] px-3.5 py-2 text-left text-xs text-[#9A9FA8] transition-colors hover:border-white/[0.14] hover:bg-white/[0.07] hover:text-[#CBD2DC] sm:px-4 sm:text-sm"
           >
             Apa yang ingin kamu bagikan?
           </button>

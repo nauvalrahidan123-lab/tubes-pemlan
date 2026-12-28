@@ -202,26 +202,28 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
 
       {user && !isAdmin && view === "others" ? (
         <form
-          className="flex flex-wrap items-center gap-2 text-xs"
+          className="flex flex-col gap-1.5 text-xs sm:flex-row sm:items-center sm:gap-2"
           onSubmit={(e) => void submit(e, () => apiFetch("/api/teams/join", { method: "POST", body: JSON.stringify({ invite_code: code.trim() }) }))}
         >
           <span className="text-[#636A75]">Punya kode undangan?</span>
-          <input
-            required
-            minLength={4}
-            maxLength={16}
-            value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
-            placeholder="Masukkan kode"
-            aria-label="Kode undangan"
-            className="w-36 rounded-lg border border-white/[0.1] bg-white/[0.03] px-2.5 py-1 font-mono text-xs text-[#F4F6F8] placeholder-[#636A75] focus:border-white/[0.24] focus:outline-none"
-          />
-          <button
-            type="submit"
-            className="rounded-lg border border-white/[0.14] bg-white/[0.05] px-3 py-1 text-xs font-medium text-[#CBD2DC] transition-colors hover:border-white/[0.24] hover:bg-white/[0.1] hover:text-white"
-          >
-            Gabung
-          </button>
+          <div className="flex items-center gap-2">
+            <input
+              required
+              minLength={4}
+              maxLength={16}
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              placeholder="Masukkan kode"
+              aria-label="Kode undangan"
+              className="min-w-0 flex-1 rounded-lg border border-white/[0.1] bg-white/[0.03] px-2.5 py-1.5 font-mono text-xs text-[#F4F6F8] placeholder-[#636A75] focus:border-white/[0.24] focus:outline-none sm:w-36 sm:flex-none sm:py-1"
+            />
+            <button
+              type="submit"
+              className="shrink-0 rounded-lg border border-white/[0.14] bg-white/[0.05] px-3.5 py-1.5 text-xs font-medium text-[#CBD2DC] transition-colors hover:border-white/[0.24] hover:bg-white/[0.1] hover:text-white sm:py-1"
+            >
+              Gabung
+            </button>
+          </div>
         </form>
       ) : null}
 

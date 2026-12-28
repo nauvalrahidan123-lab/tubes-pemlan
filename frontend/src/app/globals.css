@@ -21,6 +21,12 @@
   --shard-edge: rgba(196, 181, 253, 0.26);
 }
 
+html,
+body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
 body {
   background-color: #050608;
   background-image:

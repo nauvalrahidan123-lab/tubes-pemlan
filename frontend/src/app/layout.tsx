@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/lib/auth";
@@ -21,6 +21,11 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+};
+
 export const metadata: Metadata = {
   title: "BattleHub — Competitive Esports Tournament Platform",
   description:
@@ -39,13 +44,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="flex min-h-screen flex-col bg-[#050608] font-sans text-[#F4F6F8] antialiased selection:bg-[#FF4655]/30 selection:text-white">
+      <body className="flex min-h-screen flex-col overflow-x-clip bg-[#050608] font-sans text-[#F4F6F8] antialiased selection:bg-[#FF4655]/30 selection:text-white">
         <ThemeProvider>
           {/* Ambient tournament game logo backdrop & subtle grid */}
           <GameBackdropLayer />
           <AuthProvider>
             <Navbar />
-            <main className="relative z-10 mx-auto w-full max-w-[1360px] flex-1 px-4 pb-8 pt-6 sm:px-6 lg:px-8">
+            <main className="relative z-10 mx-auto w-full min-w-0 max-w-[1360px] flex-1 overflow-x-clip px-4 pb-8 pt-6 sm:px-6 lg:px-8">
               {children}
             </main>
             <footer className="relative z-10 mt-12 border-t border-white/[0.08] bg-white/[0.015]">

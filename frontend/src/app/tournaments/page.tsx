@@ -122,7 +122,7 @@ export default function TournamentsPage() {
       <SpotlightCard key={`${keyPrefix}${t.id}`} className="group">
         <Link
           href={`/tournaments/${t.id}`}
-          className={`relative flex flex-wrap items-center justify-between gap-4 overflow-hidden px-5 py-4 ${isMine ? "mine-tournament-row border-l-2 border-l-[#FBBF24]" : ""
+          className={`relative flex flex-col gap-3 overflow-hidden px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5 sm:py-4 ${isMine ? "mine-tournament-row border-l-2 border-l-[#FBBF24]" : ""
             }`}
         >
           {/* Blended compact middle-right per-game artwork */}
@@ -148,10 +148,10 @@ export default function TournamentsPage() {
           ) : null}
 
           {/* Foreground Left */}
-          <div className="relative z-10 flex min-w-0 flex-1 items-center gap-4">
+          <div className="relative z-10 flex min-w-0 flex-1 items-start gap-3.5 sm:items-center sm:gap-4">
             <GameBadge name={gameName} size="lg" />
-            <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-2 truncate text-sm font-semibold leading-tight text-[#F4F6F8] group-hover:text-white">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-2 text-sm font-semibold leading-tight text-[#F4F6F8] group-hover:text-white">
                 <span className="truncate">{t.name}</span>
                 {t.is_private ? (
                   <span className="inline-flex shrink-0 items-center gap-1 rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-[#FDE68A]">
@@ -169,14 +169,14 @@ export default function TournamentsPage() {
                   <span className="font-normal text-[#636A75]"> · {t.description}</span>
                 ) : null}
               </div>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#636A75]">
-                <Calendar className="h-3 w-3 shrink-0 text-[#9A9FA8]" aria-hidden="true" />
+              <div className="inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-md border border-white/[0.06] bg-white/[0.025] px-2 py-0.5 text-[11px] text-[#9A9FA8]">
+                <Calendar className="h-3 w-3 shrink-0 text-[#818CF8]" aria-hidden="true" />
                 {t.start_at || t.registration_close_at ? (
                   <>
-                    {t.start_at ? <span>Mulai {formatDateOnly(t.start_at)}</span> : null}
-                    {t.start_at && t.registration_close_at ? <span>·</span> : null}
+                    {t.start_at ? <span className="whitespace-nowrap">Mulai {formatDateOnly(t.start_at)}</span> : null}
+                    {t.start_at && t.registration_close_at ? <span className="text-[#636A75]">·</span> : null}
                     {t.registration_close_at ? (
-                      <span>Tutup daftar {formatDateOnly(t.registration_close_at)}</span>
+                      <span className="whitespace-nowrap">Tutup {formatDateOnly(t.registration_close_at)}</span>
                     ) : null}
                   </>
                 ) : (
@@ -187,15 +187,19 @@ export default function TournamentsPage() {
           </div>
 
           {/* Foreground Right */}
-          <div className="relative z-10 flex shrink-0 items-center gap-3 sm:gap-5">
-            <span className="format-tag hidden rounded border border-white/[0.07] bg-white/[0.02] px-2 py-0.5 font-mono text-[11px] text-[#9A9FA8] sm:inline-block">
-              {formatTournamentFormat(t.format)}
-            </span>
-            <StatusBadge status={t.status} />
-            <span className="w-16 text-right font-mono text-xs tabular-nums text-[#636A75]">
-              {t.max_participants} slot
-            </span>
-            <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
+          <div className="relative z-10 flex w-full shrink-0 items-center justify-between gap-3 border-t border-white/[0.06] pt-2.5 sm:w-auto sm:justify-end sm:gap-5 sm:border-t-0 sm:pt-0">
+            <div className="flex items-center gap-2">
+              <StatusBadge status={t.status} />
+              <span className="format-tag rounded border border-white/[0.07] bg-white/[0.02] px-2 py-0.5 font-mono text-[10px] text-[#9A9FA8] sm:text-[11px]">
+                {formatTournamentFormat(t.format)}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 sm:gap-3">
+              <span className="text-right font-mono text-xs tabular-nums text-[#636A75] sm:w-16">
+                {t.max_participants} slot
+              </span>
+              <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-[#F4F6F8]" />
+            </div>
           </div>
         </Link>
       </SpotlightCard>
@@ -352,11 +356,11 @@ export default function TournamentsPage() {
         const myTournaments =
           !isArchivedTab && user
             ? tournaments.filter(
-                (t) =>
-                  isMineTournament(t) &&
-                  t.status !== "finished" &&
-                  t.status !== "cancelled"
-              )
+              (t) =>
+                isMineTournament(t) &&
+                t.status !== "finished" &&
+                t.status !== "cancelled"
+            )
             : [];
         const otherTournaments = isArchivedTab
           ? tournaments

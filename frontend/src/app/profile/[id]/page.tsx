@@ -1785,7 +1785,7 @@ export default function UserProfilePage() {
               </div>
 
               {/* Underline Mini-Tabs */}
-              <nav className="flex shrink-0 gap-5 border-b border-white/[0.08] px-5">
+              <nav className="flex shrink-0 gap-5 overflow-x-auto border-b border-white/[0.08] px-5">
                 {(
                   [
                     { key: "profil", label: "Profil" },
@@ -1800,7 +1800,7 @@ export default function UserProfilePage() {
                       key={item.key}
                       type="button"
                       onClick={() => setEditTab(item.key)}
-                      className={`border-b-2 pb-2.5 text-xs font-medium transition-colors ${
+                      className={`shrink-0 whitespace-nowrap border-b-2 pb-2.5 text-xs font-medium transition-colors ${
                         active
                           ? "border-[#F4F6F8] text-[#F4F6F8]"
                           : "border-transparent text-[#636A75] hover:text-[#CBD2DC]"

@@ -472,9 +472,14 @@ export function TeamModal({ id, invite, onClose }: { id: number; invite?: boolea
 
       {tab === "Statistik" ? (
         <div className="space-y-6">
-          <dl className="grid grid-cols-3 divide-y divide-white/[0.06] overflow-hidden rounded-lg border border-white/[0.08] bg-[#07080A] sm:grid-cols-5 sm:divide-x sm:divide-y-0">
-            {stats.map(([label, value]) => (
-              <div key={label} className="px-3 py-3.5 text-center">
+          <dl className="grid grid-cols-2 divide-x divide-y divide-white/[0.06] overflow-hidden rounded-lg border border-white/[0.08] bg-[#07080A] sm:grid-cols-5 sm:divide-y-0">
+            {stats.map(([label, value], idx) => (
+              <div
+                key={label}
+                className={`px-3 py-3 text-center ${
+                  idx === 0 ? "col-span-2 sm:col-span-1" : ""
+                }`}
+              >
                 <dd className="font-mono text-xl font-semibold tabular-nums text-[#F4F6F8]">{value}</dd>
                 <dt className="mt-0.5 text-[11px] text-[#636A75]">{label}</dt>
               </div>

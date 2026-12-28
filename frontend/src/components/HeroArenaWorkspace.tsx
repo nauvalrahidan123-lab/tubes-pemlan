@@ -74,8 +74,8 @@ export function HeroArenaWorkspace({
     <div className="grid gap-6 lg:grid-cols-12">
       {/* Left 8 Cols: Tournament Schedule */}
       <div className="space-y-4 lg:col-span-8">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3">
-          <div className="flex flex-wrap items-center gap-4">
+        <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
+          <div className="flex min-w-0 items-center gap-3 overflow-x-auto sm:gap-4">
             {STATUS_TABS.map((item) => {
               const active = statusTab === item.key;
               return (
@@ -83,7 +83,7 @@ export function HeroArenaWorkspace({
                   key={item.key}
                   type="button"
                   onClick={() => setStatusTab(item.key)}
-                  className={`relative pb-1 text-xs font-medium transition-colors ${
+                  className={`relative shrink-0 whitespace-nowrap pb-1 text-xs font-medium transition-colors ${
                     active ? "text-white" : "text-[#636A75] hover:text-[#CBD2DC]"
                   }`}
                 >
@@ -97,9 +97,9 @@ export function HeroArenaWorkspace({
           </div>
           <Link
             href="/tournaments"
-            className="inline-flex items-center gap-1 text-xs text-[#9A9FA8] transition-colors hover:text-white"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-[#9A9FA8] transition-colors hover:text-white"
           >
-            Lihat semua
+            Semua
             <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
@@ -169,7 +169,7 @@ export function HeroArenaWorkspace({
                 <Link
                   key={t.id}
                   href={`/tournaments/${t.id}`}
-                  className="group relative flex flex-wrap items-center justify-between gap-4 overflow-hidden px-4 py-3.5 transition-colors hover:bg-white/[0.035] sm:px-5"
+                  className="group relative flex flex-col gap-2.5 overflow-hidden px-4 py-3.5 transition-colors hover:bg-white/[0.035] sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5"
                 >
                   {gameTheme.bannerSrc ? (
                     <div
@@ -214,12 +214,14 @@ export function HeroArenaWorkspace({
                     </div>
                   </div>
 
-                  <div className="relative z-10 flex shrink-0 items-center gap-3.5">
+                  <div className="relative z-10 flex w-full shrink-0 items-center justify-between gap-3.5 pl-[52px] sm:w-auto sm:justify-end sm:pl-0">
                     <StatusBadge status={t.status} />
-                    <span className="w-14 text-right font-mono text-xs tabular-nums text-[#9A9FA8]">
-                      {t.max_participants} slot
-                    </span>
-                    <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-white" />
+                    <div className="flex items-center gap-2 sm:gap-3">
+                      <span className="text-right font-mono text-xs tabular-nums text-[#9A9FA8] sm:w-14">
+                        {t.max_participants} slot
+                      </span>
+                      <ArrowRight className="h-4 w-4 text-[#636A75] transition-transform group-hover:translate-x-0.5 group-hover:text-white" />
+                    </div>
                   </div>
                 </Link>
               );

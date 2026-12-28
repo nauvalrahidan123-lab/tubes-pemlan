@@ -14,7 +14,7 @@ import type { ChatMessageOut, ChatRoomMuteOut, ChatRoomOut } from "@/lib/types";
 
 const MAX_LENGTH = 500;
 const PAGE_SIZE = 50;
-const IMG_TOKEN_RE = /^\[\[img:(\/uploads\/chat\/[A-Za-z0-9_.-]+)\]\]\n?/;
+const IMG_TOKEN_RE = /^\[\[img:((?:\/uploads\/chat\/[A-Za-z0-9_.-]+)|(?:https?:\/\/[^\s\]]+))\]\]\n?/;
 
 type RoomFilter = "all" | "team" | "tournament";
 
@@ -42,8 +42,9 @@ function cleanRoomLabel(label: string): string {
 function parseChatMessage(raw: string): { imageUrl: string | null; text: string } {
   const m = raw.match(IMG_TOKEN_RE);
   if (!m) return { imageUrl: null, text: raw };
+  const target = m[1];
   return {
-    imageUrl: `${getPublicApiUrl()}${m[1]}`,
+    imageUrl: /^https?:\/\//i.test(target) ? target : `${getPublicApiUrl()}${target}`,
     text: raw.slice(m[0].length).trim(),
   };
 }

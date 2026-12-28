@@ -1,0 +1,72 @@
+services:
+  - type: web
+    name: battlehub-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SECRET_TOKEN
+        generateValue: true
+      - key: INTERNAL_API_KEY
+        sync: false
+      - key: WS_SERVER_URL
+        fromService:
+          type: web
+          name: battlehub-ws
+          property: host
+      - key: WS_PUBLISH_TIMEOUT
+        value: "5.0"
+      - key: CORS_ORIGINS
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAMESITE
+        value: "none"
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      - key: ENABLE_API_DOCS
+        value: "true"
+      - key: EMAIL_VERIFICATION_RETURN_DEV_CODE
+        value: "true"
+      - key: SUPABASE_URL
+        value: https://zgkhqtxydodhwnbfdjed.supabase.co
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: battlehub-uploads
+
+  - type: web
+    name: battlehub-ws
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./websocket-server/Dockerfile
+    dockerContext: ./websocket-server
+    healthCheckPath: /health
+    envVars:
+      - key: API_BASE_URL
+        fromService:
+          type: web
+          name: battlehub-api
+          property: host
+      - key: INTERNAL_API_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: SESSION_COOKIE_NAME
+        value: battlehub_session

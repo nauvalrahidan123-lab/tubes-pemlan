@@ -2,6 +2,7 @@ from pathlib import Path
 import re
 
 from business_logic.anti_abuse import AntiAbusePolicy, normalize_text
+from business_logic.media_storage import delete_media_file
 from business_logic.exceptions import (
     BusinessRuleError,
     InvalidInputError,
@@ -22,13 +23,8 @@ _BANNERS_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "bann
 
 
 def _delete_local_file(url: str | None, prefix: str, folder: Path) -> None:
-    if not url or not url.startswith(prefix) or ".." in url:
-        return
-    clean_url = url.split("#", 1)[0].split("?", 1)[0]
-    filename = clean_url.removeprefix(prefix)
-    if not filename or "/" in filename or "\\" in filename:
-        return
-    (folder / filename).unlink(missing_ok=True)
+    subdir = prefix.strip("/").split("/")[-1]
+    delete_media_file(url, subdir, folder)
 
 
 def _delete_local_post_image(image_url: str | None) -> None:

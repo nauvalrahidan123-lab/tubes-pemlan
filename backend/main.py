@@ -267,6 +267,7 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
         else (Path(__file__).resolve().parent / "uploads")
     )
     app.state.uploads_dir = resolved_uploads_dir
+    app.state.custom_uploads_dir = uploads_dir is not None
     (resolved_uploads_dir / "evidence").mkdir(parents=True, exist_ok=True)
     app.mount("/uploads", StaticFiles(directory=str(resolved_uploads_dir)), name="uploads")
 

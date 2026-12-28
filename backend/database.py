@@ -12,6 +12,10 @@ if not DATABASE_URL:
         "DATABASE_URL belum dikonfigurasi. Set environment variable DATABASE_URL "
         "(mis. di file .env) sebelum menjalankan aplikasi."
     )
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL.removeprefix("postgres://")
+elif DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL.removeprefix("postgresql://")
 
 _engine_kwargs: dict = {"pool_pre_ping": True}
 if not DATABASE_URL.startswith("sqlite"):

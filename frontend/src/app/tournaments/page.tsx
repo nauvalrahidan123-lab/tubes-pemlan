@@ -206,46 +206,72 @@ export default function TournamentsPage() {
 
   return (
     <div className="space-y-5">
-      {/* Top Bar: Search --- Game Filter --- Sort (Single Row) */}
+      {/* Top Bar: Search + Icon-only filters on mobile (Full dropdowns on sm+) */}
       <div className="space-y-2.5">
         <div className="flex flex-nowrap items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9A9FA8]"
               aria-hidden="true"
             />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari..."
+              placeholder="Cari turnamen..."
               aria-label="Cari turnamen"
-              className="input-field h-9 rounded-xl pl-8 pr-7 text-xs sm:h-10 sm:pl-9 sm:pr-8"
+              className="input-field h-10 rounded-xl pl-9 pr-8 text-xs"
             />
             {searchQuery ? (
               <button
                 type="button"
                 aria-label="Hapus pencarian"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#636A75] hover:text-white"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             ) : null}
           </div>
 
-          <div className="relative w-[108px] shrink-0 sm:w-44 md:w-48">
+          {/* Mobile: Icon-only Game Filter with native select overlay */}
+          <div
+            title="Filter game"
+            className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors sm:hidden ${
+              gameFilter !== "all"
+                ? "border-[#818CF8]/50 bg-[#818CF8]/15 text-[#C7D2FE]"
+                : "border-white/[0.1] bg-white/[0.03] text-[#CBD2DC]"
+            }`}
+          >
+            <Gamepad2 className="h-4 w-4" aria-hidden="true" />
+            <select
+              aria-label="Filter game"
+              value={gameFilter}
+              onChange={(e) => setGameFilter(e.target.value)}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            >
+              <option value="all">Semua Game</option>
+              {games.map((g) => (
+                <option key={g.id} value={String(g.id)}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Desktop: Full Game Filter dropdown */}
+          <div className="relative hidden shrink-0 sm:block sm:w-44 md:w-48">
             <Gamepad2
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#CBD2DC]"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#CBD2DC]"
               aria-hidden="true"
             />
             <select
               aria-label="Filter game"
               value={gameFilter}
               onChange={(e) => setGameFilter(e.target.value)}
-              className="input-field h-9 w-full cursor-pointer appearance-none rounded-xl pl-7 pr-6 text-[11px] font-medium sm:h-10 sm:pl-9 sm:pr-8 sm:text-xs"
+              className="input-field h-10 w-full cursor-pointer appearance-none rounded-xl pl-9 pr-8 text-xs font-medium"
             >
-              <option value="all">Semua</option>
+              <option value="all">Semua Game</option>
               {games.map((g) => (
                 <option key={g.id} value={String(g.id)}>
                   {g.name}
@@ -253,35 +279,59 @@ export default function TournamentsPage() {
               ))}
             </select>
             <ChevronDown
-              className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[#9A9FA8]"
+              className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
               aria-hidden="true"
             />
           </div>
 
-          <div className="relative w-[108px] shrink-0 sm:w-44 md:w-52">
+          {/* Mobile: Icon-only Sort with native select overlay */}
+          <div
+            title="Urutkan turnamen"
+            className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors sm:hidden ${
+              sortBy !== "newest"
+                ? "border-[#818CF8]/50 bg-[#818CF8]/15 text-[#C7D2FE]"
+                : "border-white/[0.1] bg-white/[0.03] text-[#CBD2DC]"
+            }`}
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+            <select
+              aria-label="Urutkan turnamen"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            >
+              <option value="newest">Terbaru</option>
+              <option value="schedule">Jadwal Terdekat</option>
+              <option value="slots">Slot Terbanyak</option>
+              <option value="name">Nama (A-Z)</option>
+            </select>
+          </div>
+
+          {/* Desktop: Full Sort dropdown */}
+          <div className="relative hidden shrink-0 sm:block sm:w-44 md:w-52">
             <SlidersHorizontal
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#CBD2DC]"
+              className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#CBD2DC]"
               aria-hidden="true"
             />
             <select
               aria-label="Urutkan turnamen"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="input-field h-9 w-full cursor-pointer appearance-none rounded-xl pl-7 pr-6 text-[11px] font-medium sm:h-10 sm:pl-9 sm:pr-8 sm:text-xs"
+              className="input-field h-10 w-full cursor-pointer appearance-none rounded-xl pl-9 pr-8 text-xs font-medium"
             >
-              <option value="newest">Terbaru</option>
-              <option value="schedule">Terdekat</option>
-              <option value="slots">Slot</option>
-              <option value="name">A-Z</option>
+              <option value="newest">Urutkan: Terbaru</option>
+              <option value="schedule">Urutkan: Jadwal Terdekat</option>
+              <option value="slots">Urutkan: Slot Terbanyak</option>
+              <option value="name">Urutkan: Nama (A-Z)</option>
             </select>
             <ChevronDown
-              className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[#9A9FA8]"
+              className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
               aria-hidden="true"
             />
           </div>
         </div>
 
-        {/* Status Filter Pills + Buat Turnamen CTA (Single Row Scrollable) */}
+        {/* Status Filter Pills (full width on mobile) + Desktop CTA */}
         <div className="flex flex-nowrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {STATUS_FILTERS.map((f) => {
@@ -304,11 +354,10 @@ export default function TournamentsPage() {
           {canCreate ? (
             <Link
               href="/tournaments/new"
-              className="btn-primary shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold sm:px-4"
+              className="btn-primary hidden shrink-0 whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-semibold sm:inline-flex"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Buat Turnamen</span>
-              <span className="sm:hidden">Buat</span>
+              Buat Turnamen
             </Link>
           ) : null}
         </div>
@@ -422,6 +471,18 @@ export default function TournamentsPage() {
           </div>
         );
       })()}
+
+      {/* Mobile Floating Action Button (Buat Turnamen) */}
+      {canCreate ? (
+        <Link
+          href="/tournaments/new"
+          aria-label="Buat Turnamen"
+          title="Buat Turnamen"
+          className="btn-primary fixed bottom-5 right-5 z-40 flex h-12 w-12 items-center justify-center rounded-full p-0 shadow-[0_12px_28px_-6px_rgba(99,102,241,0.55)] sm:hidden"
+        >
+          <Plus className="h-5 w-5" />
+        </Link>
+      ) : null}
     </div>
   );
 }

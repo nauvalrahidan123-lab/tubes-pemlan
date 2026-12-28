@@ -790,9 +790,53 @@ export default function UserProfilePage() {
           }}
         />
 
-        <div className="relative z-10 flex flex-wrap items-start justify-between gap-4 p-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-            <div className="relative shrink-0 self-start sm:self-center">
+        <div className="relative z-10 p-4 sm:p-6">
+          {/* Top-right action button (Edit Profil icon on mobile, pill on desktop) */}
+          <div className="absolute right-3.5 top-3.5 z-20 flex items-center gap-1.5 sm:right-6 sm:top-6 sm:gap-2">
+            {isMe ? (
+              <button
+                type="button"
+                title="Edit Profil"
+                aria-label="Edit Profil"
+                onClick={() => {
+                  setEditTab("profil");
+                  setShowEditProfile(true);
+                }}
+                className="btn-secondary inline-flex h-8 w-8 items-center justify-center rounded-full p-0 backdrop-blur-md sm:w-auto sm:rounded-xl sm:px-3.5 sm:text-xs sm:font-medium"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Edit Profil</span>
+              </button>
+            ) : user ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleFollow()}
+                  className={
+                    profile.is_following
+                      ? "btn-secondary h-8 rounded-full px-3 text-[11px] backdrop-blur-md sm:rounded-xl sm:px-3.5 sm:text-xs"
+                      : "btn-primary h-8 rounded-full px-3.5 text-[11px] sm:rounded-xl sm:px-4 sm:text-xs"
+                  }
+                >
+                  {profile.is_following ? "Mengikuti" : "Follow"}
+                </button>
+                {user.role !== "admin" ? (
+                  <button
+                    type="button"
+                    title="Laporkan pengguna"
+                    aria-label="Laporkan pengguna"
+                    onClick={() => setShowReportUser((v) => !v)}
+                    className="rounded-full border border-white/[0.12] bg-white/[0.05] p-2 text-[#9A9FA8] backdrop-blur-md transition-colors hover:border-[#FF4655]/40 hover:text-[#FF858F] sm:rounded-lg"
+                  >
+                    <Flag className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+
+          <div className="flex items-center gap-3.5 pr-10 sm:gap-4 sm:pr-32">
+            <div className="relative shrink-0">
               {resolveAvatarUrl(profile.avatar_url) && !avatarBroken ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
@@ -800,10 +844,10 @@ export default function UserProfilePage() {
                   alt={profile.display_name || profile.username}
                   loading="lazy"
                   onError={() => setAvatarBroken(true)}
-                  className="h-24 w-24 rounded-full bg-[#11141A] object-cover ring-2 ring-white/[0.2]"
+                  className="h-16 w-16 rounded-full bg-[#11141A] object-cover ring-2 ring-white/[0.2] sm:h-24 sm:w-24"
                 />
               ) : (
-                <div className="flex h-24 w-24 items-center justify-center rounded-full bg-white/[0.1] text-2xl font-semibold uppercase text-[#F4F6F8] ring-2 ring-white/[0.2]">
+                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-white/[0.1] text-lg font-semibold uppercase text-[#F4F6F8] ring-2 ring-white/[0.2] sm:h-24 sm:w-24 sm:text-2xl">
                   {profile.username.slice(0, 2)}
                 </div>
               )}
@@ -811,11 +855,11 @@ export default function UserProfilePage() {
                 <label
                   title="Ganti foto profil"
                   aria-label="Ganti foto profil"
-                  className={`absolute bottom-0 right-0 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/[0.22] bg-[#161922] text-[#F4F6F8] shadow-md transition-colors hover:bg-[#232836] ${
+                  className={`absolute bottom-0 right-0 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-white/[0.22] bg-[#161922] text-[#F4F6F8] shadow-md transition-colors hover:bg-[#232836] sm:h-7 sm:w-7 ${
                     uploadingAvatar ? "pointer-events-none opacity-60" : ""
                   }`}
                 >
-                  <Pencil className="h-3.5 w-3.5" />
+                  <Pencil className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                   <input
                     type="file"
                     accept="image/*"
@@ -829,130 +873,89 @@ export default function UserProfilePage() {
               ) : null}
             </div>
 
-            <div className="min-w-0 space-y-1.5">
+            <div className="min-w-0 space-y-1 sm:space-y-1.5">
               {/* 1. Username / Display Name */}
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-2xl font-bold tracking-tight text-[#F4F6F8]">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <h1 className="truncate text-lg font-bold tracking-tight text-[#F4F6F8] sm:text-2xl">
                   {profile.display_name || profile.username}
                 </h1>
                 {profile.email_verified ? (
                   <span title="Email terverifikasi" aria-label="Email terverifikasi" className="inline-flex shrink-0 items-center text-[#34D399]">
-                    <BadgeCheck className="h-5 w-5" />
+                    <BadgeCheck className="h-4 w-4 sm:h-5 sm:w-5" />
                   </span>
                 ) : null}
               </div>
 
               {/* 2. Logo game favorit + nama game favorit */}
               {profile.favorite_game_name ? (
-                <div className="flex items-center gap-2 text-xs font-medium text-[#E2E8F0]">
+                <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-[#E2E8F0] sm:gap-2 sm:text-xs">
                   {favGameTheme.logoSrc ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
                       src={favGameTheme.logoSrc}
                       alt=""
                       loading="lazy"
-                      className={`h-4 w-4 shrink-0 ${
+                      className={`h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4 ${
                         favGameTheme.fullBleedLogo
                           ? "rounded-[4px] object-cover"
                           : "object-contain"
                       } ${favGameTheme.invertLogo ? "game-logo-invert" : ""}`}
                     />
                   ) : null}
-                  <span>{profile.favorite_game_name}</span>
+                  <span className="truncate">{profile.favorite_game_name}</span>
                 </div>
               ) : null}
 
-              {/* 3. @tag + Discord-style role pills */}
-              <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#9A9FA8]">
-                <span className="mr-1 font-mono">@{profile.username}</span>
+              {/* 3. @tag + Discord-style role pills (single row) */}
+              <div className="flex flex-nowrap items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] text-[#9A9FA8] sm:gap-1.5 sm:text-xs">
+                <span className="mr-0.5 truncate font-mono sm:mr-1">@{profile.username}</span>
                 {profile.role === "admin" ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-[#E2E8F0]">
-                    <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#FF4655]" />
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-[#E2E8F0] sm:gap-1.5 sm:px-2.5 sm:text-[11px]">
+                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#FF4655] sm:h-2 sm:w-2" />
                     Admin
                   </span>
                 ) : (
                   <>
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-[#E2E8F0]">
-                      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#34D399]" />
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-[#E2E8F0] sm:gap-1.5 sm:px-2.5 sm:text-[11px]">
+                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#34D399] sm:h-2 sm:w-2" />
                       Player
                     </span>
                     {profile.is_organizer ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-[#E2E8F0]">
-                        <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#818CF8]" />
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-[#E2E8F0] sm:gap-1.5 sm:px-2.5 sm:text-[11px]">
+                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#818CF8] sm:h-2 sm:w-2" />
                         Organizer
                       </span>
                     ) : null}
                   </>
                 )}
               </div>
-
-              {/* 4. Bio */}
-              {profile.bio ? (
-                <p className="max-w-xl pt-0.5 text-sm leading-relaxed text-[#CBD2DC]">
-                  {profile.bio}
-                </p>
-              ) : null}
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {isMe ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditTab("profil");
-                  setShowEditProfile(true);
-                }}
-                className="btn-secondary h-8 rounded-xl px-3.5 text-xs font-medium backdrop-blur-md"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                Edit Profil
-              </button>
-            ) : user ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void handleToggleFollow()}
-                  className={
-                    profile.is_following
-                      ? "btn-secondary px-3.5 py-1.5 text-xs backdrop-blur-md"
-                      : "btn-primary px-4 py-1.5 text-xs"
-                  }
-                >
-                  {profile.is_following ? "Mengikuti" : "Follow"}
-                </button>
-                {user.role !== "admin" ? (
-                  <button
-                    type="button"
-                    title="Laporkan pengguna"
-                    aria-label="Laporkan pengguna"
-                    onClick={() => setShowReportUser((v) => !v)}
-                    className="rounded-lg border border-white/[0.12] bg-white/[0.05] p-2 text-[#9A9FA8] backdrop-blur-md transition-colors hover:border-[#FF4655]/40 hover:text-[#FF858F]"
-                  >
-                    <Flag className="h-3.5 w-3.5" />
-                  </button>
-                ) : null}
-              </>
-            ) : null}
-          </div>
+          {/* 4. Bio compact below row on mobile, indented nicely on desktop */}
+          {profile.bio ? (
+            <p className="mt-2.5 max-w-xl text-xs leading-relaxed text-[#CBD2DC] sm:ml-[112px] sm:mt-1.5 sm:text-sm">
+              {profile.bio}
+            </p>
+          ) : null}
         </div>
 
-        {/* Clean Social-Style Inline Stats Bar (X / Instagram / Esports style) */}
-        <div className="profile-stats-bar relative z-10 flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 border-t border-white/[0.08] px-6 py-3 text-xs">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[#9A9FA8]">
-            <span>
+        {/* Clean Social-Style Inline Stats Bar (2 crisp rows on mobile, 1 row on sm+) */}
+        <div className="profile-stats-bar relative z-10 flex flex-col gap-1.5 border-t border-white/[0.08] px-4 py-2.5 text-[11px] sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6 sm:py-3 sm:text-xs">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#9A9FA8] sm:gap-x-5">
+            <span className="whitespace-nowrap">
               <strong className="mr-1 font-semibold tabular-nums text-[#F4F6F8]">
                 {profile.followers_count}
               </strong>
               Pengikut
             </span>
-            <span>
+            <span className="whitespace-nowrap">
               <strong className="mr-1 font-semibold tabular-nums text-[#F4F6F8]">
                 {profile.following_count}
               </strong>
               Mengikuti
             </span>
-            <span>
+            <span className="whitespace-nowrap">
               <strong className="mr-1 font-semibold tabular-nums text-[#F4F6F8]">
                 {profile.posts_count}
               </strong>
@@ -960,7 +963,7 @@ export default function UserProfilePage() {
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[#9A9FA8] sm:border-l sm:border-white/[0.1] sm:pl-5">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#9A9FA8] sm:gap-x-5 sm:border-l sm:border-white/[0.1] sm:pl-5">
             <span>
               <strong className="mr-1 font-semibold tabular-nums text-[#F4F6F8]">
                 {isTournamentsHidden ? "—" : profile.tournaments_played}
@@ -1637,8 +1640,8 @@ export default function UserProfilePage() {
               </div>
             ) : null}
             {allMatches.length > 0 ? (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 sm:flex-nowrap">
+                <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {(
                     [
                       { key: "all", label: "Semua", count: allMatches.length },
@@ -1654,7 +1657,7 @@ export default function UserProfilePage() {
                         type="button"
                         aria-pressed={active}
                         onClick={() => setMatchFilter(item.key)}
-                        className={`rounded-full border px-3 py-1 text-[11px] font-medium transition-colors ${
+                        className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors sm:px-3 ${
                           active
                             ? "border-white/[0.2] bg-white/[0.1] text-[#F4F6F8]"
                             : "border-white/[0.07] bg-white/[0.02] text-[#9A9FA8] hover:border-white/[0.14] hover:text-[#F4F6F8]"
@@ -1665,7 +1668,7 @@ export default function UserProfilePage() {
                     );
                   })}
                 </div>
-                <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-[#9A9FA8]">
+                <div className="flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-[11px] tabular-nums text-[#9A9FA8]">
                   <span className="text-[#34D399]">{winCount}M</span>
                   <span className="text-[#636A75]">·</span>
                   <span className="text-[#FF858F]">{lossCount}K</span>

@@ -404,7 +404,14 @@ export function Navbar() {
       ) : null}
 
       {mobileOpen ? (
-        <div className="pointer-events-auto mx-auto mt-2 max-w-[1180px] rounded-2xl border border-white/[0.14] bg-[#0B0D14]/90 p-4 backdrop-blur-2xl md:hidden">
+        <>
+          <button
+            type="button"
+            aria-label="Tutup menu"
+            onClick={() => setMobileOpen(false)}
+            className="pointer-events-auto fixed inset-0 z-40 bg-black/30 backdrop-blur-[1px] md:hidden"
+          />
+          <div className="pointer-events-auto absolute inset-x-4 top-full z-50 mx-auto mt-2 max-w-[1180px] rounded-2xl border border-white/[0.14] bg-[#0B0D14]/95 p-4 shadow-2xl backdrop-blur-2xl sm:inset-x-6 md:hidden">
           <div className="flex flex-col gap-1">
             {desktopLinks.map((item) => (
               <Link
@@ -465,7 +472,8 @@ export function Navbar() {
               </Link>
             )}
           </div>
-        </div>
+          </div>
+        </>
       ) : null}
     </header>
   );

@@ -1,10 +1,11 @@
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Plus } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import type { GameOut, LeaderboardRow, PostOut, TournamentOut } from "@/lib/types";
 import { HeroArenaWorkspace } from "@/components/HeroArenaWorkspace";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 30;
 
 export default async function HomePage() {
   let tournaments: TournamentOut[] = [];
@@ -18,17 +19,17 @@ export default async function HomePage() {
       apiFetch<TournamentOut[]>("/api/tournaments", {
         token: null,
         internal: true,
-        cache: "no-store",
+        next: { revalidate: 30 },
       }),
       apiFetch<GameOut[]>("/api/games", {
         token: null,
         internal: true,
-        cache: "no-store",
+        next: { revalidate: 30 },
       }),
       apiFetch<PostOut[]>("/api/posts?limit=3", {
         token: null,
         internal: true,
-        cache: "no-store",
+        next: { revalidate: 30 },
       }).catch(() => [] as PostOut[]),
     ]);
     tournaments = tRes;
@@ -45,7 +46,7 @@ export default async function HomePage() {
         {
           token: null,
           internal: true,
-          cache: "no-store",
+          next: { revalidate: 30 },
         }
       );
     }
@@ -71,12 +72,14 @@ export default async function HomePage() {
               "linear-gradient(to left, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.3) 55%, transparent 90%)",
           }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <Image
             src="/images/arena-hero.jpg"
             alt=""
-            fetchPriority="high"
-            className="h-full w-full object-cover object-center"
+            fill
+            priority
+            sizes="100vw"
+            quality={75}
+            className="object-cover object-center"
           />
         </div>
         <div

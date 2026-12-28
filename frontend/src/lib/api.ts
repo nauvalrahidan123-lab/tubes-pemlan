@@ -92,7 +92,11 @@ function extractErrorMessage(data: unknown, status: number): string {
 
 export async function apiFetch<T>(
   path: string,
-  options: RequestInit & { token?: string | null; internal?: boolean } = {}
+  options: RequestInit & {
+    token?: string | null;
+    internal?: boolean;
+    next?: { revalidate?: number | false; tags?: string[] };
+  } = {}
 ): Promise<T> {
   const { token, internal, headers, ...rest } = options;
   const baseUrl = internal ? getInternalApiUrl() : getPublicApiUrl();

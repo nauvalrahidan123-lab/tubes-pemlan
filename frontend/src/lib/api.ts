@@ -1,6 +1,66 @@
 const TOKEN_KEY = "battlehub_jwt_v1";
 export const UNAUTHORIZED_EVENT = "battlehub:unauthorized";
 
+const _apiCache = new Map<string, { data: unknown; ts: number }>();
+const _inflightGets = new Map<string, Promise<unknown>>();
+const _MUTATION_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function normalizeCacheKey(path: string): string {
+  return path.startsWith("/") ? path : `/${path}`;
+}
+
+export function peekApiCache<T>(path: string, maxStaleMs = 120_000): T | undefined {
+  if (typeof window === "undefined") return undefined;
+  const entry = _apiCache.get(normalizeCacheKey(path));
+  if (!entry) return undefined;
+  if (Date.now() - entry.ts > maxStaleMs) return undefined;
+  return entry.data as T;
+}
+
+export function clearApiCache(prefix?: string): void {
+  if (!prefix) {
+    _apiCache.clear();
+    _inflightGets.clear();
+    return;
+  }
+  const normalized = normalizeCacheKey(prefix);
+  for (const key of _apiCache.keys()) {
+    if (key.startsWith(normalized)) _apiCache.delete(key);
+  }
+  for (const key of _inflightGets.keys()) {
+    if (key.startsWith(normalized)) _inflightGets.delete(key);
+  }
+}
+
+export function apiFetchCached<T>(
+  path: string,
+  options: RequestInit & { token?: string | null; internal?: boolean } = {},
+  ttlMs = 30_000
+): Promise<T> {
+  if (typeof window === "undefined" || options.internal) {
+    return apiFetch<T>(path, options);
+  }
+  const key = normalizeCacheKey(path);
+  const existing = _apiCache.get(key);
+  if (existing && ttlMs > 0 && Date.now() - existing.ts < ttlMs) {
+    return Promise.resolve(existing.data as T);
+  }
+  const inflight = _inflightGets.get(key);
+  if (inflight) {
+    return inflight as Promise<T>;
+  }
+  const promise = apiFetch<T>(path, options)
+    .then((data) => {
+      _apiCache.set(key, { data, ts: Date.now() });
+      return data;
+    })
+    .finally(() => {
+      _inflightGets.delete(key);
+    });
+  _inflightGets.set(key, promise);
+  return promise;
+}
+
 export function getPublicApiUrl(): string {
   return process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 }
@@ -137,6 +197,11 @@ export async function apiFetch<T>(
       window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
     }
     throw new ApiError(res.status, extractErrorMessage(payload, res.status), payload);
+  }
+
+  const method = (rest.method || "GET").toUpperCase();
+  if (!internal && typeof window !== "undefined" && _MUTATION_METHODS.has(method)) {
+    clearApiCache();
   }
 
   return payload as T;

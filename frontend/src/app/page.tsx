@@ -91,29 +91,29 @@ export default async function HomePage() {
           }}
         />
 
-        <div className="relative z-10 flex flex-col justify-between gap-8 px-6 py-10 sm:px-10 sm:py-14 lg:flex-row lg:items-end">
-          <div className="max-w-2xl space-y-5">
-            <h1 className="text-3xl font-semibold leading-[1.08] tracking-[-0.035em] text-white sm:text-5xl">
+        <div className="relative z-10 flex flex-col justify-between gap-6 px-5 py-7 sm:gap-8 sm:px-10 sm:py-14 lg:flex-row lg:items-end">
+          <div className="max-w-2xl space-y-3.5 sm:space-y-5">
+            <h1 className="text-[26px] font-semibold leading-[1.12] tracking-[-0.035em] text-white sm:text-5xl sm:leading-[1.08]">
               Arena Kompetisi Esports.
               <span className="block text-[#8E95A2]">Tanding, Menang, Naik Peringkat.</span>
             </h1>
 
-            <p className="max-w-lg text-sm leading-relaxed text-[#9A9FA8] sm:text-[15px]">
+            <p className="max-w-lg text-[13px] leading-relaxed text-[#9A9FA8] sm:text-[15px]">
               Daftar turnamen, bangun squad, pantau bracket &amp; klasemen real-time, dan
               diskusi langsung dengan komunitas dalam satu platform.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-nowrap items-center gap-2 pt-1 sm:gap-3">
               <Link
                 href="/tournaments"
-                className="btn-primary rounded-full px-5 py-2.5 text-xs font-semibold"
+                className="btn-primary whitespace-nowrap rounded-full px-3.5 py-2 text-xs font-semibold sm:px-5 sm:py-2.5"
               >
                 Jelajahi Turnamen
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
               <Link
                 href="/tournaments/new"
-                className="btn-secondary rounded-full px-5 py-2.5 text-xs font-medium"
+                className="btn-secondary whitespace-nowrap rounded-full px-3.5 py-2 text-xs font-medium sm:px-5 sm:py-2.5"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Buat Turnamen
@@ -121,31 +121,31 @@ export default async function HomePage() {
             </div>
           </div>
 
-          {/* Clean Numeric Summary */}
-          <div className="flex flex-wrap items-center gap-6 border-t border-white/[0.08] pt-5 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
-            <div>
-              <div className="font-mono text-2xl font-semibold tabular-nums text-white">
+          {/* Clean Numeric Summary (1 balanced row on mobile) */}
+          <div className="grid grid-cols-4 gap-2 border-t border-white/[0.08] pt-4 sm:flex sm:items-center sm:gap-6 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
+            <div className="min-w-0">
+              <div className="font-mono text-xl font-semibold tabular-nums text-white sm:text-2xl">
                 {tournaments.length}
               </div>
-              <div className="mt-0.5 text-[11px] text-[#636A75]">Turnamen</div>
+              <div className="mt-0.5 truncate text-[10px] text-[#636A75] sm:text-[11px]">Turnamen</div>
             </div>
-            <div>
-              <div className="font-mono text-2xl font-semibold tabular-nums text-[#FF858F]">
+            <div className="min-w-0">
+              <div className="font-mono text-xl font-semibold tabular-nums text-[#FF858F] sm:text-2xl">
                 {liveCount}
               </div>
-              <div className="mt-0.5 text-[11px] text-[#636A75]">Berlangsung</div>
+              <div className="mt-0.5 truncate text-[10px] text-[#636A75] sm:text-[11px]">Live</div>
             </div>
-            <div>
-              <div className="font-mono text-2xl font-semibold tabular-nums text-[#34D399]">
+            <div className="min-w-0">
+              <div className="font-mono text-xl font-semibold tabular-nums text-[#34D399] sm:text-2xl">
                 {openCount}
               </div>
-              <div className="mt-0.5 text-[11px] text-[#636A75]">Buka Daftar</div>
+              <div className="mt-0.5 truncate text-[10px] text-[#636A75] sm:text-[11px]">Daftar</div>
             </div>
-            <div>
-              <div className="font-mono text-2xl font-semibold tabular-nums text-white">
+            <div className="min-w-0">
+              <div className="font-mono text-xl font-semibold tabular-nums text-white sm:text-2xl">
                 {games.length}
               </div>
-              <div className="mt-0.5 text-[11px] text-[#636A75]">Game</div>
+              <div className="mt-0.5 truncate text-[10px] text-[#636A75] sm:text-[11px]">Game</div>
             </div>
           </div>
         </div>

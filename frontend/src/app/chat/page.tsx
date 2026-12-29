@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import Link from "next/link";
 import { Archive, ArrowLeft, ImagePlus, Lock, Search, Send, Trash2, Trophy, VolumeX, X } from "lucide-react";
 import type { Socket } from "socket.io-client";
-import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
+import { apiFetch, apiFetchCached, ApiError, getPublicApiUrl, peekApiCache } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { createBattleHubSocket } from "@/lib/ws";
 import { ModalPortal } from "@/components/ModalPortal";
@@ -14,7 +14,7 @@ import type { ChatMessageOut, ChatRoomMuteOut, ChatRoomOut } from "@/lib/types";
 
 const MAX_LENGTH = 500;
 const PAGE_SIZE = 50;
-const IMG_TOKEN_RE = /^\[\[img:((?:\/uploads\/chat\/[A-Za-z0-9_.-]+)|(?:https?:\/\/[^\s\]]+))\]\]\n?/;
+const IMG_TOKEN_RE = /^\[\[img:(\/uploads\/chat\/[A-Za-z0-9_.-]+)\]\]\n?/;
 
 type RoomFilter = "all" | "team" | "tournament";
 
@@ -42,9 +42,8 @@ function cleanRoomLabel(label: string): string {
 function parseChatMessage(raw: string): { imageUrl: string | null; text: string } {
   const m = raw.match(IMG_TOKEN_RE);
   if (!m) return { imageUrl: null, text: raw };
-  const target = m[1];
   return {
-    imageUrl: /^https?:\/\//i.test(target) ? target : `${getPublicApiUrl()}${target}`,
+    imageUrl: `${getPublicApiUrl()}${m[1]}`,
     text: raw.slice(m[0].length).trim(),
   };
 }
@@ -266,16 +265,23 @@ export default function ChatPage() {
 
   const loadRooms = useCallback(async () => {
     if (!user) return;
-    try {
-      const list = await apiFetch<ChatRoomOut[]>("/api/chat/rooms");
+    const applyRooms = (list: ChatRoomOut[]) => {
       const filtered = list.filter((r) => r.room_type !== "match");
       setRooms(filtered);
       setActiveRoom((prev) => {
         if (prev && filtered.some((r) => r.id === prev.id)) return prev;
         return filtered.find((r) => !r.is_read_only) ?? filtered[0] ?? null;
       });
+    };
+    const cached = peekApiCache<ChatRoomOut[]>("/api/chat/rooms");
+    if (cached) applyRooms(cached);
+    try {
+      const list = await apiFetchCached<ChatRoomOut[]>("/api/chat/rooms", {}, 0);
+      applyRooms(list);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal memuat daftar chat room.");
+      if (!cached) {
+        setError(err instanceof ApiError ? err.message : "Gagal memuat daftar chat room.");
+      }
     }
   }, [user]);
 
@@ -393,17 +399,23 @@ export default function ChatPage() {
       return next;
     });
 
-    apiFetch<ChatMessageOut[]>(
-      `/api/chat/rooms/${activeRoom.id}/messages?limit=${PAGE_SIZE}&offset=0`
-    )
+    const msgsPath = `/api/chat/rooms/${activeRoom.id}/messages?limit=${PAGE_SIZE}&offset=0`;
+    const cachedMsgs = peekApiCache<ChatMessageOut[]>(msgsPath);
+    if (cachedMsgs) {
+      setMessages(cachedMsgs);
+      setHasMoreMessages(cachedMsgs.length === PAGE_SIZE);
+      scrollToBottom("auto");
+    }
+
+    apiFetchCached<ChatMessageOut[]>(msgsPath, {}, 0)
       .then((msgs) => {
         if (!mounted) return;
         setMessages(msgs);
         setHasMoreMessages(msgs.length === PAGE_SIZE);
-        scrollToBottom("auto");
+        if (!cachedMsgs) scrollToBottom("auto");
       })
       .catch((err) => {
-        if (mounted) {
+        if (mounted && !cachedMsgs) {
           setError(err instanceof ApiError ? err.message : "Gagal memuat pesan.");
         }
       });
@@ -1147,30 +1159,30 @@ export default function ChatPage() {
       {/* Image Lightbox Modal */}
       {lightboxImage ? (
         <ModalPortal onClose={() => setLightboxImage(null)}>
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Pratinjau gambar chat"
-          data-theme-keep-dark="true"
-          onClick={() => setLightboxImage(null)}
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
-        >
-          <button
-            type="button"
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pratinjau gambar chat"
+            data-theme-keep-dark="true"
             onClick={() => setLightboxImage(null)}
-            aria-label="Tutup gambar"
-            className="absolute right-4 top-4 rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
           >
-            <X className="h-5 w-5" />
-          </button>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={lightboxImage}
-            alt="Gambar penuh"
-            onClick={(e) => e.stopPropagation()}
-            className="max-h-[90vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
-          />
-        </div>
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              aria-label="Tutup gambar"
+              className="absolute right-4 top-4 rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightboxImage}
+              alt="Gambar penuh"
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[90vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
+            />
+          </div>
         </ModalPortal>
       ) : null}
     </div>

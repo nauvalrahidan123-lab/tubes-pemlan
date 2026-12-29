@@ -9,7 +9,7 @@ from business_logic.exceptions import (
     RateLimitError,
 )
 from sqlalchemy import select
-from models import ChatMessage, ChatRoom, UserProfile
+from models import ChatMessage, ChatRoom, Team, Tournament, UserProfile
 from retry_fallback.event_log import utc_now_iso
 from security import as_utc
 
@@ -290,41 +290,123 @@ class ChatService:
         return self._room_to_dict(room, viewer_id=actor_id)
 
     def list_rooms(self, user_id: int, room_type: str | None = None) -> list[dict]:
+        db = self.chat_repo.db
         created_any = False
         rooms: list[ChatRoom] = []
         seen: set[int] = set()
 
-        def collect(room: ChatRoom, created: bool) -> None:
-            nonlocal created_any
-            if created:
-                created_any = True
+        def collect(room: ChatRoom) -> None:
             if room.id not in seen:
                 seen.add(room.id)
                 rooms.append(room)
 
-        team_ids = self.repo.list_user_team_ids(user_id)
-        if room_type in (None, "team"):
+        is_admin = self._is_admin(user_id)
+        team_ids = list(dict.fromkeys(self.repo.list_user_team_ids(user_id)))
+        team_map: dict[int, Team] = {}
+        tournament_map: dict[int, Tournament] = {}
+        staff_tids: set[int] = set()
+
+        if room_type in (None, "team") and team_ids:
+            team_rows = db.scalars(select(Team).where(Team.id.in_(team_ids))).all()
+            team_map = {tm.id: tm for tm in team_rows}
+            existing_team_rooms = {
+                r.team_id: r
+                for r in db.scalars(
+                    select(ChatRoom).where(
+                        ChatRoom.room_type == "team",
+                        ChatRoom.team_id.in_(list(team_map.keys())),
+                    )
+                ).all()
+                if r.team_id is not None
+            }
             for tid in team_ids:
-                collect(*self._ensure_team_room(tid))
+                if tid not in team_map:
+                    continue
+                room = existing_team_rooms.get(tid)
+                if room is None:
+                    room = self.chat_repo.create_room(ChatRoom(room_type="team", team_id=tid))
+                    created_any = True
+                collect(room)
 
         if room_type in (None, "tournament"):
-            t_ids: set[int] = set()
-            for t in self.repo.list_tournaments_by_organizer(user_id):
-                t_ids.add(t.id)
-            for t in self.repo.list_tournaments_by_staff(user_id):
-                t_ids.add(t.id)
+            org_list = self.repo.list_tournaments_by_organizer(user_id)
+            staff_list = self.repo.list_tournaments_by_staff(user_id)
+            staff_tids = {t.id for t in staff_list}
+            t_ids: set[int] = {t.id for t in org_list} | staff_tids
+            for t in org_list:
+                tournament_map[t.id] = t
+            for t in staff_list:
+                tournament_map[t.id] = t
             for r in self.repo.list_user_registrations(user_id):
                 if getattr(r, "approval_status", "approved") == "approved":
                     t_ids.add(r.tournament_id)
             for r in self.repo.list_team_registrations_for_teams(team_ids):
                 if getattr(r, "approval_status", "approved") == "approved":
                     t_ids.add(r.tournament_id)
-            for tid in sorted(t_ids):
-                collect(*self._ensure_tournament_room(tid))
+
+            missing_tids = [tid for tid in t_ids if tid not in tournament_map]
+            if missing_tids:
+                for t in db.scalars(select(Tournament).where(Tournament.id.in_(missing_tids))).all():
+                    tournament_map[t.id] = t
+
+            sorted_tids = sorted(tid for tid in t_ids if tid in tournament_map)
+            existing_t_rooms = (
+                {
+                    r.tournament_id: r
+                    for r in db.scalars(
+                        select(ChatRoom).where(
+                            ChatRoom.room_type == "tournament",
+                            ChatRoom.tournament_id.in_(sorted_tids),
+                        )
+                    ).all()
+                    if r.tournament_id is not None
+                }
+                if sorted_tids
+                else {}
+            )
+            for tid in sorted_tids:
+                room = existing_t_rooms.get(tid)
+                if room is None:
+                    room = self.chat_repo.create_room(
+                        ChatRoom(room_type="tournament", tournament_id=tid)
+                    )
+                    created_any = True
+                collect(room)
 
         if created_any:
             self.chat_repo.commit()
-        return [self._room_to_dict(r, viewer_id=user_id) for r in rooms]
+
+        result: list[dict] = []
+        for room in rooms:
+            label = ""
+            avatar_url = None
+            is_read_only = False
+            can_moderate = is_admin
+            if room.room_type == "tournament":
+                t = tournament_map.get(room.tournament_id) if room.tournament_id is not None else None
+                label = f"Lobby: {t.name}" if t is not None else f"Turnamen #{room.tournament_id}"
+                is_read_only = t is not None and t.status in ("finished", "cancelled")
+                if not can_moderate and t is not None:
+                    can_moderate = t.organizer_id == user_id or t.id in staff_tids
+            elif room.room_type == "team":
+                team = team_map.get(room.team_id) if room.team_id is not None else None
+                label = f"Tim: {team.name}" if team is not None else f"Tim #{room.team_id}"
+                avatar_url = team.logo_url if team is not None else None
+                if not can_moderate and team is not None:
+                    can_moderate = team.leader_id == user_id
+            result.append({
+                "id": room.id,
+                "room_type": room.room_type,
+                "match_id": room.match_id,
+                "tournament_id": room.tournament_id,
+                "team_id": room.team_id,
+                "label": label,
+                "avatar_url": avatar_url,
+                "is_read_only": is_read_only,
+                "can_moderate": can_moderate,
+                "created_at": room.created_at,
+            })
+        return result
 
     def search_messages(self, user_id: int, query: str, limit: int = 20) -> list[dict]:
         q = (query or "").strip()

@@ -72,9 +72,9 @@ export function HeroArenaWorkspace({
   }, [tournaments, statusTab, gameFilter, query, gameMap]);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-12">
+    <div className="grid min-w-0 gap-6 lg:grid-cols-12">
       {/* Left 8 Cols: Tournament Schedule */}
-      <div className="space-y-4 lg:col-span-8">
+      <div className="min-w-0 space-y-4 lg:col-span-8">
         <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
           <div className="flex min-w-0 flex-nowrap items-center gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-4">
             {STATUS_TABS.map((item) => {
@@ -211,7 +211,7 @@ export function HeroArenaWorkspace({
                     </div>
                   </div>
 
-                  <div className="relative z-10 flex w-full shrink-0 flex-nowrap items-center justify-between gap-3 pl-[52px] sm:w-auto sm:justify-end sm:pl-0">
+                  <div className="relative z-10 flex w-full shrink-0 flex-nowrap items-center justify-between gap-3 border-t border-white/[0.05] pt-2 sm:w-auto sm:justify-end sm:border-t-0 sm:pt-0">
                     <StatusBadge status={t.status} />
                     <div className="flex shrink-0 flex-nowrap items-center gap-2 sm:gap-3">
                       <span className="whitespace-nowrap text-right font-mono text-xs tabular-nums text-[#9A9FA8] sm:w-14">
@@ -228,9 +228,9 @@ export function HeroArenaWorkspace({
       </div>
 
       {/* Right 4 Cols: Featured Standings & Latest Community */}
-      <aside className="space-y-5 lg:col-span-4">
+      <aside className="min-w-0 space-y-5 lg:col-span-4">
         {featured ? (
-          <section className="space-y-4 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
+          <section className="min-w-0 space-y-4 overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4 sm:p-5">
             <div className="flex items-start justify-between gap-2">
               <div className="flex min-w-0 items-center gap-3">
                 <GameBadge name={gameMap.get(featured.game_id)} size="sm" />
@@ -283,7 +283,7 @@ export function HeroArenaWorkspace({
         ) : null}
 
         {posts.length > 0 ? (
-          <section className="space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-5">
+          <section className="min-w-0 space-y-3 overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.025] p-4 sm:p-5">
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9A9FA8]">
                 Komunitas Terbaru

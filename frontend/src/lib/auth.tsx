@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import {
   apiFetch,
   ApiError,
+  clearApiCache,
   clearStoredToken,
   getStoredToken,
   UNAUTHORIZED_EVENT,
@@ -113,6 +114,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const handleUnauthorized = () => {
+      clearApiCache();
       clearStoredToken();
       setToken(null);
       setUser(null);
@@ -130,6 +132,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       token: null,
     });
     // Jangan simpan JWT di localStorage agar aman dari XSS; gunakan HttpOnly cookie + memori React.
+    clearApiCache();
     clearStoredToken();
     setToken(res.access_token);
     const me = await apiFetch<UserOut>("/api/auth/me", { token: res.access_token });
@@ -155,6 +158,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Tetap bersihkan state klien walau request logout gagal/offline
     }
+    clearApiCache();
     clearStoredToken();
     setToken(null);
     setUser(null);

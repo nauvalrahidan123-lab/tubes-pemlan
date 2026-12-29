@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
+from starlette.middleware.gzip import GZipMiddleware
 
 from ai_evaluator.factory import build_primary_evaluator
 from ai_evaluator.fallback_evaluator import LocalRuleFallbackEvaluator
@@ -150,6 +151,7 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
         allow_headers=["*"],
         max_age=3600,
     )
+    app.add_middleware(GZipMiddleware, minimum_size=500)
 
     audit_all_gets = os.getenv("AUDIT_LOG_ALL_GETS", "false").lower() in ("1", "true", "yes")
 

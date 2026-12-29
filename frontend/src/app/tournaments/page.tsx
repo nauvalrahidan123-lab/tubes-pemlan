@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Calendar, Gamepad2, Lock, Plus, Search, SlidersHorizontal, Trophy, X } from "lucide-react";
-import { apiFetch, ApiError } from "@/lib/api";
+import { apiFetchCached, ApiError, peekApiCache } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDateOnly, formatTournamentFormat, getGameTheme } from "@/lib/format";
 import type { GameOut, TournamentOut, UserHistoryOut } from "@/lib/types";
@@ -62,7 +62,9 @@ export default function TournamentsPage() {
   }, [searchQuery]);
 
   useEffect(() => {
-    apiFetch<GameOut[]>("/api/games", { token: null })
+    const cachedGames = peekApiCache<GameOut[]>("/api/games", 300_000);
+    if (cachedGames) setGames(cachedGames);
+    apiFetchCached<GameOut[]>("/api/games", { token: null }, 300_000)
       .then((gList) => {
         setGames(gList);
       })
@@ -72,18 +74,27 @@ export default function TournamentsPage() {
   }, []);
 
   const loadTournaments = useCallback(async () => {
-    setLoading(true);
+    const qs = new URLSearchParams();
+    if (statusFilter !== "all") qs.set("status", statusFilter);
+    if (gameFilter !== "all") qs.set("game_id", gameFilter);
+    if (debouncedQuery) qs.set("q", debouncedQuery);
+    const query = qs.toString() ? `?${qs.toString()}` : "";
+    const path = `/api/tournaments${query}`;
+    const cached = peekApiCache<TournamentOut[]>(path);
+    if (cached) {
+      setTournaments(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
-      const qs = new URLSearchParams();
-      if (statusFilter !== "all") qs.set("status", statusFilter);
-      if (gameFilter !== "all") qs.set("game_id", gameFilter);
-      if (debouncedQuery) qs.set("q", debouncedQuery);
-      const query = qs.toString() ? `?${qs.toString()}` : "";
-      const tList = await apiFetch<TournamentOut[]>(`/api/tournaments${query}`);
+      const tList = await apiFetchCached<TournamentOut[]>(path, {}, 0);
       setTournaments(tList);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal memuat daftar turnamen.");
+      if (!cached) {
+        setError(err instanceof ApiError ? err.message : "Gagal memuat daftar turnamen.");
+      }
     } finally {
       setLoading(false);
     }
@@ -99,7 +110,7 @@ export default function TournamentsPage() {
       return;
     }
     let cancelled = false;
-    apiFetch<UserHistoryOut>(`/api/users/${user.id}/history`)
+    apiFetchCached<UserHistoryOut>(`/api/users/${user.id}/history`, {}, 60_000)
       .then((hist) => {
         if (!cancelled) {
           setJoinedIds(new Set(hist.tournaments.map((t) => t.tournament_id)));

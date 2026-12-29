@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, Gamepad2, Plus, Search, Users, X } from "lucide-react";
-import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
+import { apiFetch, apiFetchCached, ApiError, getPublicApiUrl, peekApiCache } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { getGameTheme } from "@/lib/format";
 import type { GameOut, TeamOut } from "@/lib/types";
@@ -41,7 +41,9 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
   }, [query]);
 
   useEffect(() => {
-    apiFetch<GameOut[]>("/api/games", { token: null }).then(setGames).catch((e) => setError(message(e)));
+    const cachedGames = peekApiCache<GameOut[]>("/api/games", 300_000);
+    if (cachedGames) setGames(cachedGames);
+    apiFetchCached<GameOut[]>("/api/games", { token: null }, 300_000).then(setGames).catch((e) => setError(message(e)));
     // Link undangan: /teams?code=XXXX
     const fromLink = new URLSearchParams(window.location.search).get("code");
     if (fromLink) {
@@ -52,22 +54,31 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
 
   const load = useCallback(async () => {
     const id = ++latest.current;
-    setLoading(true);
     const qs = new URLSearchParams();
     if (gameFilter !== "all") qs.set("game_id", gameFilter);
     if (debouncedQuery) qs.set("q", debouncedQuery);
     if (user) qs.set("mine", String(view === "mine"));
+    const teamsPath = `/api/teams?${qs}`;
+    const cachedTeams = peekApiCache<TeamOut[]>(teamsPath);
+    const cachedInvites = user ? peekApiCache<TeamOut[]>("/api/teams/invitations/mine") : undefined;
+    if (cachedTeams) {
+      setTeams(cachedTeams);
+      if (cachedInvites) setInvites(cachedInvites);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const [list, pending] = await Promise.all([
-        apiFetch<TeamOut[]>(`/api/teams?${qs}`),
-        user ? apiFetch<TeamOut[]>("/api/teams/invitations/mine") : Promise.resolve([]),
+        apiFetchCached<TeamOut[]>(teamsPath, {}, 0),
+        user ? apiFetchCached<TeamOut[]>("/api/teams/invitations/mine", {}, 0) : Promise.resolve([]),
       ]);
       if (id !== latest.current) return;
       setTeams(list);
       setInvites(pending);
     } catch (e) {
       if (id !== latest.current) return;
-      setError(message(e));
+      if (!cachedTeams) setError(message(e));
     } finally {
       if (id === latest.current) setLoading(false);
     }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type For
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowRight, BadgeCheck, Camera, Copy, Eye, EyeOff, Flag, ImagePlus, Lock, MailCheck, Pencil, Trash2, Trophy, X } from "lucide-react";
-import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
+import { apiFetch, apiFetchCached, ApiError, getPublicApiUrl, peekApiCache } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDateOnly, formatShortDate, formatTournamentFormat, getGameTheme } from "@/lib/format";
 import type { GameOut, UserGameAccountOut, UserHistoryOut, UserProfileOut, UserSessionOut } from "@/lib/types";
@@ -216,12 +216,33 @@ export default function UserProfilePage() {
     setError(null);
     setAvatarBroken(false);
     setBannerBroken(false);
+    const profPath = `/api/users/${userId}`;
+    const histPath = `/api/users/${userId}/history`;
+    const accsPath = `/api/users/${userId}/game-accounts`;
+    const cachedProf = peekApiCache<UserProfileOut>(profPath);
+    const cachedHist = peekApiCache<UserHistoryOut>(histPath);
+    const cachedGames = peekApiCache<GameOut[]>("/api/games", 300_000);
+    const cachedAccs = peekApiCache<UserGameAccountOut[]>(accsPath);
+    if (cachedProf) {
+      setProfile(cachedProf);
+      setDisplayName(cachedProf.display_name || "");
+      setBio(cachedProf.bio || "");
+      setFavoriteGameId(cachedProf.favorite_game_id ? String(cachedProf.favorite_game_id) : "");
+    }
+    if (cachedHist) {
+      setHistory(cachedHist);
+      if (cachedHist.tournaments_hidden && (cachedHist.hosted_tournaments?.length ?? 0) > 0) {
+        setTournamentSubTab("hosted");
+      }
+    }
+    if (cachedGames) setGames(cachedGames);
+    if (cachedAccs) setGameAccounts(cachedAccs);
     try {
       const [p, h, gList, accs] = await Promise.all([
-        apiFetch<UserProfileOut>(`/api/users/${userId}`),
-        apiFetch<UserHistoryOut>(`/api/users/${userId}/history`),
-        apiFetch<GameOut[]>("/api/games", { token: null }),
-        apiFetch<UserGameAccountOut[]>(`/api/users/${userId}/game-accounts`),
+        apiFetchCached<UserProfileOut>(profPath, {}, 0),
+        apiFetchCached<UserHistoryOut>(histPath, {}, 0),
+        apiFetchCached<GameOut[]>("/api/games", { token: null }, 300_000),
+        apiFetchCached<UserGameAccountOut[]>(accsPath, {}, 0),
       ]);
       setProfile(p);
       setHistory(h);
@@ -235,7 +256,9 @@ export default function UserProfilePage() {
       setBio(p.bio || "");
       setFavoriteGameId(p.favorite_game_id ? String(p.favorite_game_id) : "");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal memuat profil pengguna.");
+      if (!cachedProf) {
+        setError(err instanceof ApiError ? err.message : "Gagal memuat profil pengguna.");
+      }
     }
   }, [userId]);
 

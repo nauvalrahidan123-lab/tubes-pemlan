@@ -88,8 +88,10 @@ class TeamService:
         team: Team,
         member_count: int | None = None,
         include_invite_code: bool = False,
+        game=None,
     ) -> dict:
-        game = self.tournament_repo.get_game(team.game_id)
+        if game is None:
+            game = self.tournament_repo.get_game(team.game_id)
         return {
             "max_roster": game.roster_limit,
             "team_size": game.team_size,
@@ -162,6 +164,7 @@ class TeamService:
             game_id=game_id, q=q, limit=limit, offset=offset, viewer_id=viewer_id, mine=mine
         )
         counts = self.team_repo.count_members_by_team_ids([t.id for t in teams])
+        game_map = {g.id: g for g in self.tournament_repo.list_games()} if teams else {}
         if viewer_id is not None and viewer_role is None:
             viewer = self.user_repo.get_by_id(viewer_id)
             viewer_role = viewer.role if viewer else None
@@ -170,7 +173,10 @@ class TeamService:
         for t in teams:
             is_leader = viewer_id is not None and t.leader_id == viewer_id
             summary = self._team_to_summary(
-                t, member_count=counts.get(t.id, 0), include_invite_code=is_admin or is_leader
+                t,
+                member_count=counts.get(t.id, 0),
+                include_invite_code=is_admin or is_leader,
+                game=game_map.get(t.game_id),
             )
             if is_leader:
                 summary["pending_count"] = len(self.team_repo.list_pending_join_requests(t.id))

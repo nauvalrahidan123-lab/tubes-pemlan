@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Camera, Flag, Gamepad2, Heart, ImagePlus, MessageCircle, MessageSquare, MoreHorizontal, Pencil, Search, Share2, Trash2, Trophy, User, Users, X } from "lucide-react";
-import { apiFetch, ApiError, getPublicApiUrl } from "@/lib/api";
+import { apiFetch, apiFetchCached, ApiError, getPublicApiUrl, peekApiCache } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { ConfirmDialog, type Confirmation } from "@/components/ConfirmDialog";
 import { FilterDropdown } from "@/components/FilterDropdown";
@@ -195,18 +195,30 @@ export default function SocialFeedPage() {
 
   const loadFeed = useCallback(async () => {
     setError(null);
-    setLoadingFeed(true);
+    const qs = gameFilter !== "all" ? `?game_id=${gameFilter}&limit=20&offset=0` : "?limit=20&offset=0";
+    const postsPath = `/api/posts${qs}`;
+    const cachedPosts = peekApiCache<PostOut[]>(postsPath);
+    const cachedGames = peekApiCache<GameOut[]>("/api/games", 300_000);
+    if (cachedPosts) {
+      setPosts(cachedPosts);
+      setHasMore(cachedPosts.length === 20);
+      if (cachedGames) setGames(cachedGames);
+      setLoadingFeed(false);
+    } else {
+      setLoadingFeed(true);
+    }
     try {
-      const qs = gameFilter !== "all" ? `?game_id=${gameFilter}&limit=20&offset=0` : "?limit=20&offset=0";
       const [pList, gList] = await Promise.all([
-        apiFetch<PostOut[]>(`/api/posts${qs}`),
-        apiFetch<GameOut[]>("/api/games", { token: null }),
+        apiFetchCached<PostOut[]>(postsPath, {}, 0),
+        apiFetchCached<GameOut[]>("/api/games", { token: null }, 300_000),
       ]);
       setPosts(pList);
       setHasMore(pList.length === 20);
       setGames(gList);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal memuat feed sosial.");
+      if (!cachedPosts) {
+        setError(err instanceof ApiError ? err.message : "Gagal memuat feed sosial.");
+      }
     } finally {
       setLoadingFeed(false);
     }

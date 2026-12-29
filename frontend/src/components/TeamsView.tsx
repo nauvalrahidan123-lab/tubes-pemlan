@@ -70,8 +70,8 @@ export function TeamsView({ initialTeamId }: { initialTeamId?: number }) {
     }
     try {
       const [list, pending] = await Promise.all([
-        apiFetchCached<TeamOut[]>(teamsPath, {}, 0),
-        user ? apiFetchCached<TeamOut[]>("/api/teams/invitations/mine", {}, 0) : Promise.resolve([]),
+        apiFetchCached<TeamOut[]>(teamsPath, {}, 15_000),
+        user ? apiFetchCached<TeamOut[]>("/api/teams/invitations/mine", {}, 15_000) : Promise.resolve([]),
       ]);
       if (id !== latest.current) return;
       setTeams(list);

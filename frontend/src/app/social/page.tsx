@@ -209,7 +209,7 @@ export default function SocialFeedPage() {
     }
     try {
       const [pList, gList] = await Promise.all([
-        apiFetchCached<PostOut[]>(postsPath, {}, 0),
+        apiFetchCached<PostOut[]>(postsPath, {}, 15_000),
         apiFetchCached<GameOut[]>("/api/games", { token: null }, 300_000),
       ]);
       setPosts(pList);

@@ -71,6 +71,10 @@ def _audit_details(request: Request, details: dict) -> None:
     """Simpan snapshot before/after dan alasan pada audit_logs.details."""
     request.state.audit_details = details
     
+def _read_cache(request: Request):
+    return getattr(request.app.state, "read_cache", None)
+
+
 def _client_ip(request: Request) -> str:
     return get_client_ip(request)
 
@@ -342,8 +346,22 @@ def set_user_status(user_id: int, body: UserStatusUpdate, request: Request,
 
 # ================= GAMES =================
 @router.get("/games", response_model=list[GameOut], tags=["Games"])
-def list_games(svc: GameService = Depends(get_game_service)):
-    return svc.list_games()
+def list_games(
+    request: Request,
+    response: Response,
+    svc: GameService = Depends(get_game_service),
+):
+    response.headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=600"
+    cache = _read_cache(request)
+    key = ("games",)
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    data = [GameOut.model_validate(g).model_dump() for g in svc.list_games()]
+    if cache is not None:
+        cache.set(key, data, 300.0)
+    return data
 
 
 @router.get("/games/{game_id}", response_model=GameOut, tags=["Games"])
@@ -404,6 +422,7 @@ def trigger_retention_cleanup(
 
 @router.get("/tournaments", response_model=list[TournamentOut], tags=["Tournaments"])
 def list_tournaments(
+    request: Request,
     game_id: int | None = Query(default=None, gt=0),
     status: str | None = Query(default=None),
     q: str | None = Query(default=None, max_length=100),
@@ -412,9 +431,45 @@ def list_tournaments(
     viewer: User | None = Depends(get_optional_current_user),
     svc: TournamentService = Depends(get_tournament_service),
 ):
+    cache = _read_cache(request)
+    key = (
+        "tournaments",
+        viewer.id if viewer else None,
+        viewer.role if viewer else None,
+        game_id,
+        status,
+        q,
+        limit,
+        offset,
+    )
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
     rows = svc.list_tournaments(game_id=game_id, status=status, q=q, limit=limit, offset=offset,
                                 viewer=viewer)
-    return [_serialize_tournament_public(t) for t in rows]
+    data = [_serialize_tournament_public(t).model_dump() for t in rows]
+    if cache is not None:
+        cache.set(key, data, 20.0)
+    return data
+
+
+@router.get("/tournaments/my-joined-ids", response_model=list[int], tags=["Tournaments"])
+def get_my_joined_tournament_ids(
+    request: Request,
+    user: User = Depends(get_current_user),
+    svc: TournamentService = Depends(get_tournament_service),
+):
+    cache = _read_cache(request)
+    key = ("my_joined_ids", user.id)
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    data = svc.list_user_joined_tournament_ids(user.id)
+    if cache is not None:
+        cache.set(key, data, 30.0)
+    return data
 
 
 @router.post("/tournaments", response_model=TournamentOut, status_code=201, tags=["Tournaments"])
@@ -447,8 +502,20 @@ def create_tournament(body: TournamentCreate, request: Request,
 
 @router.get("/tournaments/{tournament_id}", response_model=TournamentDetailOut, tags=["Tournaments"])
 def get_tournament(tournament_id: int,
+                   request: Request,
                    viewer: User | None = Depends(get_optional_current_user),
                    svc: TournamentService = Depends(get_tournament_service)):
+    cache = _read_cache(request)
+    key = (
+        "tournament_detail",
+        tournament_id,
+        viewer.id if viewer else None,
+        viewer.role if viewer else None,
+    )
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
     t = svc.get_tournament(tournament_id)
     if t.status == "draft" and not svc.is_official(t, viewer):
         raise NotFoundError("Turnamen tidak ditemukan")
@@ -465,12 +532,15 @@ def get_tournament(tournament_id: int,
     t_data = TournamentOut.model_validate(t).model_dump()
     if not can_see_join_code:
         t_data["join_code"] = None
-    return TournamentDetailOut(
+    data = TournamentDetailOut(
         **t_data,
         game=GameOut.model_validate(t.game),
         participants=svc.count_participants(t.id),
         my_staff_role=staff_role,
-    )
+    ).model_dump()
+    if cache is not None:
+        cache.set(key, data, 15.0)
+    return data
 
 
 @router.patch("/tournaments/{tournament_id}", response_model=TournamentOut, tags=["Tournaments"])
@@ -596,8 +666,18 @@ def reject_registration(registration_id: int, body: RegistrationRejectRequest, r
 @router.get("/tournaments/{tournament_id}/staff", response_model=list[TournamentStaffOut],
             tags=["Tournaments"])
 def list_tournament_staff(tournament_id: int,
+                          request: Request,
                           svc: TournamentService = Depends(get_tournament_service)):
-    return svc.list_staff(tournament_id)
+    cache = _read_cache(request)
+    key = ("tournament_staff", tournament_id)
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    data = svc.list_staff(tournament_id)
+    if cache is not None:
+        cache.set(key, data, 30.0)
+    return data
 
 
 @router.post("/tournaments/{tournament_id}/staff", response_model=TournamentStaffOut,
@@ -623,8 +703,18 @@ def remove_tournament_staff(tournament_id: int, target_user_id: int, request: Re
 @router.get("/tournaments/{tournament_id}/announcements",
             response_model=list[TournamentAnnouncementOut], tags=["Tournaments"])
 def list_tournament_announcements(tournament_id: int,
+                                  request: Request,
                                   svc: TournamentService = Depends(get_tournament_service)):
-    return svc.list_announcements(tournament_id)
+    cache = _read_cache(request)
+    key = ("tournament_announcements", tournament_id)
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    data = svc.list_announcements(tournament_id)
+    if cache is not None:
+        cache.set(key, data, 20.0)
+    return data
 
 
 @router.post("/tournaments/{tournament_id}/announcements",
@@ -657,9 +747,25 @@ def delete_tournament_announcement(tournament_id: int, announcement_id: int, req
 @router.get("/tournaments/{tournament_id}/registrations", response_model=list[RegistrationOut],
             tags=["Tournaments"])
 def list_registrations(tournament_id: int,
+                       request: Request,
                        viewer: User | None = Depends(get_optional_current_user),
                        svc: TournamentService = Depends(get_tournament_service)):
-    return svc.list_registrations_for_viewer(tournament_id, viewer)
+    cache = _read_cache(request)
+    key = (
+        "tournament_registrations",
+        tournament_id,
+        viewer.id if viewer else None,
+        viewer.role if viewer else None,
+    )
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    rows = svc.list_registrations_for_viewer(tournament_id, viewer)
+    data = [RegistrationOut.model_validate(r).model_dump() for r in rows]
+    if cache is not None:
+        cache.set(key, data, 15.0)
+    return data
 
 
 @router.post("/tournaments/{tournament_id}/start", response_model=TournamentOut, tags=["Tournaments"])
@@ -675,15 +781,42 @@ def start_tournament(tournament_id: int, request: Request,
 
 @router.get("/tournaments/{tournament_id}/matches", response_model=list[MatchOut], tags=["Tournaments"])
 def list_matches(tournament_id: int,
+                 request: Request,
                  viewer: User | None = Depends(get_optional_current_user),
                  svc: TournamentService = Depends(get_tournament_service)):
-    return svc.list_matches_enriched(tournament_id, viewer)
+    cache = _read_cache(request)
+    key = (
+        "tournament_matches",
+        tournament_id,
+        viewer.id if viewer else None,
+        viewer.role if viewer else None,
+    )
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    rows = svc.list_matches_enriched(tournament_id, viewer)
+    data = [MatchOut.model_validate(m).model_dump() for m in rows]
+    if cache is not None:
+        cache.set(key, data, 15.0)
+    return data
 
 
 @router.get("/tournaments/{tournament_id}/leaderboard", response_model=list[LeaderboardRow],
             tags=["Tournaments"])
-def leaderboard(tournament_id: int, svc: TournamentService = Depends(get_tournament_service)):
-    return svc.leaderboard(tournament_id)
+def leaderboard(tournament_id: int,
+                request: Request,
+                svc: TournamentService = Depends(get_tournament_service)):
+    cache = _read_cache(request)
+    key = ("tournament_leaderboard", tournament_id)
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    data = svc.leaderboard(tournament_id)
+    if cache is not None:
+        cache.set(key, data, 15.0)
+    return data
 
 
 @router.get("/tournaments/{tournament_id}/leaderboard/export", tags=["Reports"])
@@ -1177,6 +1310,7 @@ def create_team(body: TeamCreate, request: Request,
 
 @router.get("/teams", response_model=list[TeamOut], tags=["Teams"])
 def list_teams(
+    request: Request,
     game_id: int | None = Query(default=None, gt=0),
     q: str | None = Query(default=None, max_length=100),
     limit: int = Query(default=100, ge=1, le=200),
@@ -1185,7 +1319,22 @@ def list_teams(
     viewer: User | None = Depends(get_optional_current_user),
     svc: TeamService = Depends(get_team_service),
 ):
-    return svc.list_teams(
+    cache = _read_cache(request)
+    key = (
+        "teams",
+        viewer.id if viewer else None,
+        viewer.role if viewer else None,
+        game_id,
+        q,
+        mine,
+        limit,
+        offset,
+    )
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    data = svc.list_teams(
         game_id=game_id,
         q=q,
         limit=limit,
@@ -1194,6 +1343,9 @@ def list_teams(
         viewer_role=viewer.role if viewer else None,
         mine=mine,
     )
+    if cache is not None:
+        cache.set(key, data, 20.0)
+    return data
 
 
 @router.post("/teams/join", response_model=TeamDetailOut, status_code=201, tags=["Teams"])
@@ -1500,14 +1652,30 @@ def delete_my_banner(
             tags=["Social"])
 def list_user_game_accounts(
     user_id: int,
+    request: Request,
     viewer: User | None = Depends(get_optional_current_user),
     svc: SocialService = Depends(get_social_service),
 ):
-    return svc.list_game_accounts(
+    cache = _read_cache(request)
+    key = (
+        "game_accounts",
+        user_id,
+        viewer.id if viewer else None,
+        viewer.role if viewer else None,
+    )
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    rows = svc.list_game_accounts(
         user_id,
         viewer_id=viewer.id if viewer else None,
         viewer_role=viewer.role if viewer else None,
     )
+    data = [UserGameAccountOut.model_validate(a).model_dump() for a in rows]
+    if cache is not None:
+        cache.set(key, data, 30.0)
+    return data
 
 
 @router.get("/users/{user_id}/trophies", response_model=list[TrophyOut], tags=["Social"])
@@ -1522,14 +1690,29 @@ def list_user_trophies(
 @router.get("/users/{user_id}", response_model=UserProfileOut, tags=["Social"])
 def get_user_profile(
     user_id: int,
+    request: Request,
     viewer: User | None = Depends(get_optional_current_user),
     svc: SocialService = Depends(get_social_service),
 ):
-    return svc.get_profile(
+    cache = _read_cache(request)
+    key = (
+        "profile",
+        user_id,
+        viewer.id if viewer else None,
+        viewer.role if viewer else None,
+    )
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    data = svc.get_profile(
         user_id,
         viewer_id=viewer.id if viewer else None,
         viewer_role=viewer.role if viewer else None,
     )
+    if cache is not None:
+        cache.set(key, data, 20.0)
+    return data
 
 
 @router.post("/users/{user_id}/follow", response_model=FollowOut, status_code=201, tags=["Social"])
@@ -1565,26 +1748,58 @@ def list_following(user_id: int,
 
 @router.get("/users/{user_id}/history", response_model=UserHistoryOut, tags=["Users"])
 def get_user_history(user_id: int,
+                     request: Request,
                      viewer: User | None = Depends(get_optional_current_user),
                      svc: TournamentService = Depends(get_tournament_service)):
-    return svc.get_user_history(user_id, viewer)
+    cache = _read_cache(request)
+    key = (
+        "history",
+        user_id,
+        viewer.id if viewer else None,
+        viewer.role if viewer else None,
+    )
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    data = svc.get_user_history(user_id, viewer)
+    if cache is not None:
+        cache.set(key, data, 20.0)
+    return data
 
 
 # ================= SOCIAL FEED =================
 @router.get("/posts", response_model=list[PostOut], tags=["Social"])
-def list_posts(game_id: int | None = Query(default=None, gt=0),
+def list_posts(request: Request,
+               game_id: int | None = Query(default=None, gt=0),
                author_id: int | None = Query(default=None, gt=0),
                limit: int = Query(20, ge=1, le=100),
                offset: int = Query(0, ge=0),
                viewer: User | None = Depends(get_optional_current_user),
                svc: SocialService = Depends(get_social_service)):
-    return svc.list_posts(
+    cache = _read_cache(request)
+    key = (
+        "posts",
+        viewer.id if viewer else None,
+        game_id,
+        author_id,
+        limit,
+        offset,
+    )
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    data = svc.list_posts(
         game_id=game_id,
         author_id=author_id,
         limit=limit,
         offset=offset,
         viewer_id=viewer.id if viewer else None,
     )
+    if cache is not None:
+        cache.set(key, data, 15.0)
+    return data
 
 
 @router.post("/posts/image", status_code=201, tags=["Social"])

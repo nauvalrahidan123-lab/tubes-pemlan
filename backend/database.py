@@ -17,7 +17,8 @@ if DATABASE_URL.startswith("postgres://"):
 elif DATABASE_URL.startswith("postgresql://"):
     DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL.removeprefix("postgresql://")
 
-_engine_kwargs: dict = {"pool_pre_ping": True}
+_pool_pre_ping = os.getenv("DB_POOL_PRE_PING", "true").lower() not in ("0", "false", "no")
+_engine_kwargs: dict = {"pool_pre_ping": _pool_pre_ping}
 if not DATABASE_URL.startswith("sqlite"):
     _engine_kwargs.update(
         {

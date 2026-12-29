@@ -6,7 +6,8 @@ import { ArrowRight, Calendar, Gamepad2, Lock, Plus, Search, SlidersHorizontal, 
 import { apiFetchCached, ApiError, peekApiCache } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDateOnly, formatTournamentFormat, getGameTheme } from "@/lib/format";
-import type { GameOut, TournamentOut, UserHistoryOut } from "@/lib/types";
+import { prefetchTournamentDetail } from "@/lib/prefetch";
+import type { GameOut, TournamentOut } from "@/lib/types";
 import { FilterDropdown } from "@/components/FilterDropdown";
 import { GameBadge } from "@/components/GameBadge";
 import { SpotlightCard } from "@/components/SpotlightCard";
@@ -89,7 +90,7 @@ export default function TournamentsPage() {
     }
     setError(null);
     try {
-      const tList = await apiFetchCached<TournamentOut[]>(path, {}, 0);
+      const tList = await apiFetchCached<TournamentOut[]>(path, {}, 15_000);
       setTournaments(tList);
     } catch (err) {
       if (!cached) {
@@ -110,14 +111,18 @@ export default function TournamentsPage() {
       return;
     }
     let cancelled = false;
-    apiFetchCached<UserHistoryOut>(`/api/users/${user.id}/history`, {}, 60_000)
-      .then((hist) => {
+    const cachedJoined = peekApiCache<number[]>("/api/tournaments/my-joined-ids", 60_000);
+    if (cachedJoined) {
+      setJoinedIds(new Set(cachedJoined));
+    }
+    apiFetchCached<number[]>("/api/tournaments/my-joined-ids", {}, 60_000)
+      .then((ids) => {
         if (!cancelled) {
-          setJoinedIds(new Set(hist.tournaments.map((t) => t.tournament_id)));
+          setJoinedIds(new Set(ids));
         }
       })
       .catch(() => {
-        if (!cancelled) setJoinedIds(new Set());
+        if (!cancelled && !cachedJoined) setJoinedIds(new Set());
       });
     return () => {
       cancelled = true;
@@ -134,6 +139,8 @@ export default function TournamentsPage() {
       <SpotlightCard key={`${keyPrefix}${t.id}`} className="group">
         <Link
           href={`/tournaments/${t.id}`}
+          onMouseEnter={() => prefetchTournamentDetail(t.id)}
+          onTouchStart={() => prefetchTournamentDetail(t.id)}
           className={`relative flex flex-col gap-3 overflow-hidden px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5 sm:py-4 ${isMine ? "mine-tournament-row border-l-2 border-l-[#FBBF24]" : ""
             }`}
         >

@@ -2074,6 +2074,9 @@ class TournamentService:
                     place[pid] = 1 if pid == champion else 2
         return place
 
+    def list_user_joined_tournament_ids(self, user_id: int) -> list[int]:
+        return self.repo.list_user_joined_tournament_ids(user_id)
+
     def get_user_history(self, user_id: int, viewer=None) -> dict:
         user = self.repo.get_user(user_id)
         if user is None:
@@ -2091,12 +2094,34 @@ class TournamentService:
         )
 
         team_ids = self.repo.list_user_team_ids(user_id)
-        team_map = {tid: self.repo.get_team(tid) for tid in team_ids}
+        team_map = self.repo.get_teams_by_ids(team_ids)
+
+        ind_regs = [] if tournaments_hidden else self.repo.list_user_registrations(user_id)
+        team_regs = (
+            []
+            if tournaments_hidden
+            else self.repo.list_team_registrations_for_teams(team_ids)
+        )
+        ind_matches = [] if matches_hidden else self.repo.list_user_individual_matches(user_id)
+        team_matches = (
+            [] if matches_hidden else self.repo.list_matches_for_teams(team_ids)
+        )
+
+        all_tournament_ids = (
+            {r.tournament_id for r in ind_regs}
+            | {r.tournament_id for r in team_regs}
+            | {m.tournament_id for m in ind_matches}
+            | {m.tournament_id for m in team_matches}
+        )
+        t_map = self.repo.get_tournaments_by_ids(all_tournament_ids)
+
+        all_match_ids = [m.id for m in ind_matches] + [m.id for m in team_matches]
+        result_map = self.repo.latest_results_by_match_ids(all_match_ids)
 
         tournaments = []
         if not tournaments_hidden:
-            for reg in self.repo.list_user_registrations(user_id):
-                t = self.repo.get_tournament(reg.tournament_id)
+            for reg in ind_regs:
+                t = t_map.get(reg.tournament_id)
                 if t is None:
                     continue
                 tournaments.append(
@@ -2112,8 +2137,8 @@ class TournamentService:
                         "registered_at": reg.created_at,
                     }
                 )
-            for reg in self.repo.list_team_registrations_for_teams(team_ids):
-                t = self.repo.get_tournament(reg.tournament_id)
+            for reg in team_regs:
+                t = t_map.get(reg.tournament_id)
                 if t is None:
                     continue
                 team = team_map.get(reg.team_id)
@@ -2133,9 +2158,9 @@ class TournamentService:
 
         matches = []
         if not matches_hidden:
-            for m in self.repo.list_user_individual_matches(user_id):
-                t = self.repo.get_tournament(m.tournament_id)
-                result = self.repo.latest_result(m.id)
+            for m in ind_matches:
+                t = t_map.get(m.tournament_id)
+                result = result_map.get(m.id)
                 score_p1 = result.score_p1 if result else None
                 score_p2 = result.score_p2 if result else None
                 placement = kills = points = None
@@ -2179,9 +2204,9 @@ class TournamentService:
                 )
 
             team_id_set = set(team_ids)
-            for m in self.repo.list_matches_for_teams(team_ids):
-                t = self.repo.get_tournament(m.tournament_id)
-                result = self.repo.latest_result(m.id)
+            for m in team_matches:
+                t = t_map.get(m.tournament_id)
+                result = result_map.get(m.id)
                 score_p1 = result.score_p1 if result else None
                 score_p2 = result.score_p2 if result else None
                 placement = kills = points = None
@@ -2230,6 +2255,14 @@ class TournamentService:
                 )
 
         # draft dan turnamen privat hanya terlihat oleh pemiliknya atau admin
+        hosted_list = [
+            t
+            for t in self.repo.list_tournaments_by_organizer(user_id)
+            if sees_all or (t.status not in ("draft", "cancelled") and not t.is_private)
+        ]
+        part_counts = self.repo.count_approved_registrations_for_tournaments(
+            [t.id for t in hosted_list]
+        )
         hosted = [
             {
                 "tournament_id": t.id,
@@ -2237,11 +2270,10 @@ class TournamentService:
                 "game_id": t.game_id,
                 "format": t.format,
                 "status": t.status,
-                "participants": self.repo.count_approved_registrations(t.id),
+                "participants": part_counts.get(t.id, 0),
                 "start_at": t.start_at,
             }
-            for t in self.repo.list_tournaments_by_organizer(user_id)
-            if sees_all or (t.status not in ("draft", "cancelled") and not t.is_private)
+            for t in hosted_list
         ]
 
         return {

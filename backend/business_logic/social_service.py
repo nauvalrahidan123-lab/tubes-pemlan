@@ -170,6 +170,9 @@ class SocialService:
         )
         hide_trophies = bool(profile and getattr(profile, "hide_trophies", False))
 
+        team_ids = self.tournament_repo.list_user_team_ids(user.id)
+        counters = self.social_repo.get_profile_counters(user.id)
+
         from business_logic.tournament_service import TournamentService
 
         trophies = (
@@ -180,28 +183,28 @@ class SocialService:
         tournaments_played = (
             0
             if (hide_tournament_history and not can_view_private)
-            else self.social_repo.count_user_tournaments(user.id)
+            else self.social_repo.count_user_tournaments(user.id, team_ids=team_ids)
         )
         wins = (
             0
             if (hide_match_history and not can_view_private)
-            else self.social_repo.count_user_wins(user.id)
+            else self.social_repo.count_user_wins(user.id, team_ids=team_ids)
         )
         return {
             "user_id": user.id,
             "username": user.username,
             "role": user.role,
             "email_verified": bool(getattr(user, "email_verified", False)),
-            "is_organizer": self.tournament_repo.has_hosted_tournament(user.id),
+            "is_organizer": counters["is_organizer"],
             "display_name": profile.display_name if profile else None,
             "bio": profile.bio if profile else None,
             "avatar_url": profile.avatar_url if profile else None,
             "banner_url": profile.banner_url if profile else None,
             "favorite_game_id": profile.favorite_game_id if profile else None,
             "favorite_game_name": fav_game_name,
-            "followers_count": self.social_repo.count_followers(user.id),
-            "following_count": self.social_repo.count_following(user.id),
-            "posts_count": self.social_repo.count_user_posts(user.id),
+            "followers_count": counters["followers_count"],
+            "following_count": counters["following_count"],
+            "posts_count": counters["posts_count"],
             "tournaments_played": tournaments_played,
             "wins": wins,
             "is_following": is_following,

@@ -3,7 +3,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models import UserSession
+from models import User, UserSession
 from security import as_utc
 
 
@@ -36,6 +36,24 @@ class SessionRepository:
     def get_by_token_hash(self, token_hash: str) -> UserSession | None:
         stmt = select(UserSession).where(UserSession.token_hash == token_hash)
         return self.db.scalars(stmt).first()
+
+    def get_with_user_by_id(self, session_id: int) -> tuple[UserSession, User] | None:
+        stmt = (
+            select(UserSession, User)
+            .join(User, User.id == UserSession.user_id)
+            .where(UserSession.id == session_id)
+        )
+        row = self.db.execute(stmt).first()
+        return (row[0], row[1]) if row is not None else None
+
+    def get_with_user_by_token_hash(self, token_hash: str) -> tuple[UserSession, User] | None:
+        stmt = (
+            select(UserSession, User)
+            .join(User, User.id == UserSession.user_id)
+            .where(UserSession.token_hash == token_hash)
+        )
+        row = self.db.execute(stmt).first()
+        return (row[0], row[1]) if row is not None else None
 
     def list_active_for_user(self, user_id: int, now: datetime) -> list[UserSession]:
         stmt = (

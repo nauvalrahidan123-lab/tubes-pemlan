@@ -108,55 +108,97 @@ def get_audit_service(request: Request, db: Session = Depends(get_db)) -> AuditS
     return AuditService(request.app.state.tracker, AuditLogRepository(db))
 
 
+def _build_detached_user(user: User) -> User:
+    return User(
+        id=user.id,
+        username=user.username,
+        email=user.email,
+        password_hash="",
+        role=user.role,
+        is_active=user.is_active,
+        email_verified=bool(getattr(user, "email_verified", False)),
+        created_at=user.created_at,
+    )
+
+
 def _authenticate_request(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None,
     db: Session,
 ) -> User:
     now = datetime.now(timezone.utc)
+    auth_cache = getattr(request.app.state, "auth_cache", None)
     sessions = SessionRepository(db)
 
     # Prioritas 1: Bearer JWT header
     if credentials is not None:
         user_id, sid = decode_access_token_payload(credentials.credentials)
+        cache_key = ("jwt", user_id, sid)
+        if auth_cache is not None:
+            hit, cached = auth_cache.get(cache_key)
+            if hit:
+                cached_user, cached_sid, cached_exp = cached
+                if cached_exp is None or cached_exp > now:
+                    request.state.user_id = cached_user.id
+                    request.state.session_id = cached_sid
+                    return cached_user
+        session_exp = None
         if sid is not None:
-            session = sessions.get_by_id(sid)
+            row = sessions.get_with_user_by_id(sid)
+            if row is None:
+                raise AuthenticationError("Sesi tidak valid atau sudah berakhir. Silakan login kembali")
+            session, user = row
             if (
-                session is None
-                or session.user_id != user_id
+                session.user_id != user_id
                 or session.revoked_at is not None
                 or as_utc(session.expires_at) <= now
             ):
                 raise AuthenticationError("Sesi tidak valid atau sudah berakhir. Silakan login kembali")
             sessions.touch(session, now)
-        user = UserRepository(db).get_by_id(user_id)
+            session_exp = as_utc(session.expires_at)
+        else:
+            user = UserRepository(db).get_by_id(user_id)
         if user is None:
             raise AuthenticationError("Pengguna tidak valid")
         if not user.is_active:
             raise PermissionDeniedError("Akun kamu sedang dinonaktifkan")
-        request.state.user_id = user.id            # dipakai audit log
+        detached = _build_detached_user(user)
+        if auth_cache is not None:
+            auth_cache.set(cache_key, (detached, sid, session_exp), ttl_seconds=10.0)
+        request.state.user_id = detached.id            # dipakai audit log
         request.state.session_id = sid
-        return user
+        return detached
 
     # Prioritas 2: HttpOnly session cookie
     raw_cookie = request.cookies.get(SESSION_COOKIE_NAME)
     if raw_cookie:
-        session = sessions.get_by_token_hash(hash_session_token(raw_cookie))
-        if (
-            session is None
-            or session.revoked_at is not None
-            or as_utc(session.expires_at) <= now
-        ):
+        token_hash = hash_session_token(raw_cookie)
+        cache_key = ("cookie", token_hash)
+        if auth_cache is not None:
+            hit, cached = auth_cache.get(cache_key)
+            if hit:
+                cached_user, cached_sid, cached_exp = cached
+                if cached_exp > now:
+                    request.state.user_id = cached_user.id
+                    request.state.session_id = cached_sid
+                    return cached_user
+        row = sessions.get_with_user_by_token_hash(token_hash)
+        if row is None:
             raise AuthenticationError("Sesi tidak valid atau sudah berakhir. Silakan login kembali")
-        user = UserRepository(db).get_by_id(session.user_id)
-        if user is None:
-            raise AuthenticationError("Pengguna tidak valid")
+        session, user = row
+        if session.revoked_at is not None or as_utc(session.expires_at) <= now:
+            raise AuthenticationError("Sesi tidak valid atau sudah berakhir. Silakan login kembali")
         if not user.is_active:
             raise PermissionDeniedError("Akun kamu sedang dinonaktifkan")
         sessions.touch(session, now)
-        request.state.user_id = user.id
+        detached = _build_detached_user(user)
+        if auth_cache is not None:
+            auth_cache.set(
+                cache_key, (detached, session.id, as_utc(session.expires_at)), ttl_seconds=10.0
+            )
+        request.state.user_id = detached.id
         request.state.session_id = session.id
-        return user
+        return detached
 
     raise AuthenticationError("Token atau sesi tidak ditemukan. Silakan login")
 

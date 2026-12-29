@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from models import (
@@ -196,85 +196,107 @@ class SocialRepository:
         return set(self.db.scalars(stmt).all())
 
     # ---------- gaming summary stats ----------
-    def count_user_tournaments(self, user_id: int) -> int:
-        ind = self.db.scalar(
+    def get_profile_counters(self, user_id: int) -> dict:
+        followers_sq = (
             select(func.count())
-            .select_from(Registration)
-            .where(Registration.user_id == user_id)
-        ) or 0
-        team_ids = list(
-            self.db.scalars(
-                select(TeamMember.team_id).where(TeamMember.user_id == user_id)
-            ).all()
+            .select_from(Follow)
+            .where(Follow.following_id == user_id)
+            .scalar_subquery()
         )
-        team_cnt = 0
-        if team_ids:
-            team_cnt = self.db.scalar(
-                select(func.count())
-                .select_from(Registration)
-                .where(Registration.team_id.in_(team_ids))
-            ) or 0
-        return ind + team_cnt
-
-    def count_user_wins(self, user_id: int) -> int:
-        # Kemenangan individu non-bye
-        ind = self.db.scalar(
+        following_sq = (
             select(func.count())
-            .select_from(Match)
-            .where(
-                Match.status == "verified",
+            .select_from(Follow)
+            .where(Follow.follower_id == user_id)
+            .scalar_subquery()
+        )
+        posts_sq = (
+            select(func.count())
+            .select_from(Post)
+            .where(Post.author_id == user_id)
+            .scalar_subquery()
+        )
+        is_org_sq = exists(
+            select(Tournament.id).where(Tournament.organizer_id == user_id)
+        )
+        row = self.db.execute(
+            select(followers_sq, following_sq, posts_sq, is_org_sq)
+        ).one()
+        return {
+            "followers_count": int(row[0] or 0),
+            "following_count": int(row[1] or 0),
+            "posts_count": int(row[2] or 0),
+            "is_organizer": bool(row[3]),
+        }
+
+    def count_user_tournaments(self, user_id: int, team_ids: list[int] | None = None) -> int:
+        if team_ids is None:
+            team_ids = list(
+                self.db.scalars(
+                    select(TeamMember.team_id).where(TeamMember.user_id == user_id)
+                ).all()
+            )
+        cond = Registration.user_id == user_id
+        if team_ids:
+            cond = or_(cond, Registration.team_id.in_(team_ids))
+        return (
+            self.db.scalar(select(func.count()).select_from(Registration).where(cond))
+            or 0
+        )
+
+    def count_user_wins(self, user_id: int, team_ids: list[int] | None = None) -> int:
+        if team_ids is None:
+            team_ids = list(
+                self.db.scalars(
+                    select(TeamMember.team_id).where(TeamMember.user_id == user_id)
+                ).all()
+            )
+        # Kemenangan individu & tim non-bye dalam satu query
+        win_conds = [
+            and_(
                 Match.winner_id == user_id,
                 Match.player1_id.is_not(None),
                 Match.player2_id.is_not(None),
             )
-        ) or 0
-        team_ids = list(
-            self.db.scalars(
-                select(TeamMember.team_id).where(TeamMember.user_id == user_id)
-            ).all()
-        )
-        team_wins = 0
+        ]
         if team_ids:
-            # Kemenangan tim non-bye
-            team_wins = self.db.scalar(
-                select(func.count())
-                .select_from(Match)
-                .where(
-                    Match.status == "verified",
+            win_conds.append(
+                and_(
                     Match.winner_team_id.in_(team_ids),
                     Match.team1_id.is_not(None),
                     Match.team2_id.is_not(None),
                 )
-            ) or 0
+            )
+        base_wins = (
+            self.db.scalar(
+                select(func.count())
+                .select_from(Match)
+                .where(Match.status == "verified", or_(*win_conds))
+            )
+            or 0
+        )
 
         # Kemenangan Battle Royale (placement == 1 berdasarkan result terbaru per match, batch query)
         br_wins = 0
-        ind_br_match_ids = set(
-            self.db.scalars(
-                select(Match.id)
-                .join(Tournament, Match.tournament_id == Tournament.id)
-                .join(Registration, Registration.tournament_id == Tournament.id)
-                .where(
-                    Match.status == "verified",
-                    Tournament.format == "battle_royale_points",
-                    Registration.user_id == user_id,
-                )
-            ).all()
-        )
-        team_br_match_ids: set[int] = set()
+        reg_cond = Registration.user_id == user_id
         if team_ids:
-            team_br_match_ids = set(
-                self.db.scalars(
-                    select(Match.id)
-                    .join(Tournament, Match.tournament_id == Tournament.id)
-                    .join(Registration, Registration.tournament_id == Tournament.id)
-                    .where(
-                        Match.status == "verified",
-                        Tournament.format == "battle_royale_points",
-                        Registration.team_id.in_(team_ids),
-                    )
-                ).all()
+            reg_cond = or_(reg_cond, Registration.team_id.in_(team_ids))
+        br_rows = self.db.execute(
+            select(Match.id, Registration.user_id, Registration.team_id)
+            .join(Tournament, Match.tournament_id == Tournament.id)
+            .join(Registration, Registration.tournament_id == Tournament.id)
+            .where(
+                Match.status == "verified",
+                Tournament.format == "battle_royale_points",
+                reg_cond,
             )
+        ).all()
+        ind_br_match_ids: set[int] = set()
+        team_br_match_ids: set[int] = set()
+        for mid, reg_uid, reg_tid in br_rows:
+            if reg_uid == user_id:
+                ind_br_match_ids.add(mid)
+            if reg_tid is not None:
+                team_br_match_ids.add(mid)
         all_br_ids = list(ind_br_match_ids | team_br_match_ids)
         if all_br_ids:
             latest_by_match: dict[int, MatchResult] = {}
@@ -302,7 +324,7 @@ class SocialRepository:
                 ):
                     br_wins += 1
 
-        return ind + team_wins + br_wins
+        return base_wins + br_wins
 
     # ---------- user game accounts (E1) ----------
     def list_user_game_accounts(self, user_id: int) -> list[UserGameAccount]:

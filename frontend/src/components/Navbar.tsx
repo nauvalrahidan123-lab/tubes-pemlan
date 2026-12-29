@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { Bell, LogOut, Menu, Moon, Search, Sun, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { prefetchRouteData, scheduleIdleWarmup } from "@/lib/prefetch";
 import { useTheme } from "@/lib/theme";
 import type { GlobalSearchOut, NotificationOut } from "@/lib/types";
 import { BattleHubLogo } from "@/components/BattleHubLogo";
@@ -132,6 +133,10 @@ export function Navbar() {
   }, [loadUnreadCount]);
 
   useEffect(() => {
+    return scheduleIdleWarmup(user?.id);
+  }, [user?.id]);
+
+  useEffect(() => {
     if (!user) return;
     let cancelled = false;
     let socket: { disconnect: () => void } | null = null;
@@ -194,6 +199,9 @@ export function Navbar() {
               <Link
                 key={item.href}
                 href={item.href}
+                onMouseEnter={() => prefetchRouteData(item.href, user?.id)}
+                onFocus={() => prefetchRouteData(item.href, user?.id)}
+                onTouchStart={() => prefetchRouteData(item.href, user?.id)}
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full py-1.5 text-[13px] font-medium transition-colors duration-150 ${desktopLinks.length <= 4 ? "px-4" : "px-3"
                   } ${active
                     ? "bg-white/[0.14] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]"
@@ -228,6 +236,9 @@ export function Navbar() {
             <div className="hidden items-center gap-1.5 md:flex">
               <Link
                 href="/notifications"
+                onMouseEnter={() => prefetchRouteData("/notifications", user?.id)}
+                onFocus={() => prefetchRouteData("/notifications", user?.id)}
+                onTouchStart={() => prefetchRouteData("/notifications", user?.id)}
                 className="relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.14] bg-white/[0.05] text-[#CBD2DC] transition-colors hover:border-white/[0.24] hover:text-white"
                 aria-label="Notifikasi"
                 title="Notifikasi"
@@ -241,6 +252,9 @@ export function Navbar() {
               </Link>
               <Link
                 href={`/profile/${user.id}`}
+                onMouseEnter={() => prefetchRouteData(`/profile/${user.id}`, user?.id)}
+                onFocus={() => prefetchRouteData(`/profile/${user.id}`, user?.id)}
+                onTouchStart={() => prefetchRouteData(`/profile/${user.id}`, user?.id)}
                 className="inline-flex h-8 items-center gap-2 whitespace-nowrap rounded-full border border-white/[0.14] bg-white/[0.05] pl-1.5 pr-3 text-xs font-medium text-white transition-colors hover:border-white/[0.24]"
                 title="Profil Saya"
               >
@@ -417,6 +431,8 @@ export function Navbar() {
               <Link
                 key={item.href}
                 href={item.href}
+                onMouseEnter={() => prefetchRouteData(item.href, user?.id)}
+                onTouchStart={() => prefetchRouteData(item.href, user?.id)}
                 onClick={() => setMobileOpen(false)}
                 className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${isActive(item.href)
                   ? "bg-white/[0.1] text-white"
@@ -434,6 +450,8 @@ export function Navbar() {
               <div className="flex flex-col gap-1">
                 <Link
                   href="/notifications"
+                  onMouseEnter={() => prefetchRouteData("/notifications", user?.id)}
+                  onTouchStart={() => prefetchRouteData("/notifications", user?.id)}
                   onClick={() => setMobileOpen(false)}
                   className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-[#CBD2DC] hover:bg-white/[0.05] hover:text-white"
                 >
@@ -446,6 +464,8 @@ export function Navbar() {
                 </Link>
                 <Link
                   href={`/profile/${user.id}`}
+                  onMouseEnter={() => prefetchRouteData(`/profile/${user.id}`, user?.id)}
+                  onTouchStart={() => prefetchRouteData(`/profile/${user.id}`, user?.id)}
                   onClick={() => setMobileOpen(false)}
                   className="rounded-lg px-3 py-2 text-sm text-white hover:bg-white/[0.05]"
                 >

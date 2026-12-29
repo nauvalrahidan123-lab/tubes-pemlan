@@ -276,7 +276,7 @@ export default function ChatPage() {
     const cached = peekApiCache<ChatRoomOut[]>("/api/chat/rooms");
     if (cached) applyRooms(cached);
     try {
-      const list = await apiFetchCached<ChatRoomOut[]>("/api/chat/rooms", {}, 0);
+      const list = await apiFetchCached<ChatRoomOut[]>("/api/chat/rooms", {}, 15_000);
       applyRooms(list);
     } catch (err) {
       if (!cached) {

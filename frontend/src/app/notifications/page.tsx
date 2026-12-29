@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Bell, CheckCheck, Flag, MessageCircle, Trophy, UserPlus, Users } from "lucide-react";
-import { apiFetch, ApiError } from "@/lib/api";
+import { apiFetch, apiFetchCached, ApiError, peekApiCache } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatShortDate } from "@/lib/format";
 import { Toast } from "@/components/Toast";
@@ -122,13 +122,24 @@ export default function NotificationsPage() {
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [error, setError] = useState<string | null>(null);
 
-  const loadNotifications = useCallback(async () => {
+  const loadNotifications = useCallback(async (force = false) => {
     if (!user) return;
+    const cached = !force ? peekApiCache<NotificationOut[]>("/api/notifications") : undefined;
+    if (cached) {
+      setItems(cached);
+      setLoading(false);
+    }
     try {
-      const list = await apiFetch<NotificationOut[]>("/api/notifications");
+      const list = await apiFetchCached<NotificationOut[]>(
+        "/api/notifications",
+        {},
+        force ? 0 : 15_000
+      );
       setItems(list);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal memuat notifikasi.");
+      if (!cached) {
+        setError(err instanceof ApiError ? err.message : "Gagal memuat notifikasi.");
+      }
     } finally {
       setLoading(false);
     }
@@ -142,7 +153,7 @@ export default function NotificationsPage() {
     if (!user) return;
     const socket = createBattleHubSocket(token);
     socket.on("notification", () => {
-      void loadNotifications();
+      void loadNotifications(true);
     });
     return () => {
       socket.disconnect();
@@ -152,7 +163,7 @@ export default function NotificationsPage() {
   async function markRead(id: number) {
     try {
       await apiFetch(`/api/notifications/${id}/read`, { method: "PATCH" });
-      await loadNotifications();
+      await loadNotifications(true);
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("battlehub:notifications-updated"));
       }
@@ -164,7 +175,7 @@ export default function NotificationsPage() {
   async function markAllRead() {
     try {
       await apiFetch("/api/notifications/read-all", { method: "PATCH" });
-      await loadNotifications();
+      await loadNotifications(true);
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("battlehub:notifications-updated"));
       }

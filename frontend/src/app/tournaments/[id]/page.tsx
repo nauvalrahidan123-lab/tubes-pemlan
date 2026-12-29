@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { ArrowLeft, Calendar, Copy, Download, Link2, Lock, Megaphone, Pencil, Save, Trash2, Upload, Users, X } from "lucide-react";
-import { apiFetch, ApiError, getPublicApiUrl, getStoredToken } from "@/lib/api";
+import { apiFetch, apiFetchCached, ApiError, getPublicApiUrl, getStoredToken, peekApiCache } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDateOnly, formatTournamentFormat } from "@/lib/format";
 import { createBattleHubSocket } from "@/lib/ws";
@@ -167,20 +167,47 @@ export default function TournamentDetailPage() {
 
   const loadAll = useCallback(
     async (silent = false) => {
+      const dPath = `/api/tournaments/${tournamentId}`;
+      const rPath = `/api/tournaments/${tournamentId}/registrations`;
+      const mPath = `/api/tournaments/${tournamentId}/matches`;
+      const lbPath = `/api/tournaments/${tournamentId}/leaderboard`;
+      const stPath = `/api/tournaments/${tournamentId}/staff`;
+      const annPath = `/api/tournaments/${tournamentId}/announcements`;
+      const cachedD = !silent ? peekApiCache<TournamentDetailOut>(dPath) : undefined;
       if (!silent) {
-        setLoading(true);
+        if (cachedD) {
+          setDetail(cachedD);
+          const cachedR = peekApiCache<RegistrationOut[]>(rPath);
+          const cachedM = peekApiCache<MatchOut[]>(mPath);
+          const cachedLb = peekApiCache<LeaderboardRow[]>(lbPath);
+          const cachedSt = peekApiCache<TournamentStaffOut[]>(stPath);
+          const cachedAnn = peekApiCache<TournamentAnnouncementOut[]>(annPath);
+          if (cachedR) setRegistrations(cachedR);
+          if (cachedM) setMatches(cachedM);
+          if (cachedLb) setLeaderboard(cachedLb);
+          if (cachedSt) setStaff(cachedSt);
+          if (cachedAnn) setAnnouncements(cachedAnn);
+          setLoading(false);
+        } else {
+          setLoading(true);
+        }
         setError(null);
       }
+      const ttl = silent ? 0 : 15_000;
       try {
-        const [d, regs, ms, lb, stList, annList] = await Promise.all([
-          apiFetch<TournamentDetailOut>(`/api/tournaments/${tournamentId}`),
-          apiFetch<RegistrationOut[]>(`/api/tournaments/${tournamentId}/registrations`),
-          apiFetch<MatchOut[]>(`/api/tournaments/${tournamentId}/matches`),
-          apiFetch<LeaderboardRow[]>(`/api/tournaments/${tournamentId}/leaderboard`),
-          apiFetch<TournamentStaffOut[]>(`/api/tournaments/${tournamentId}/staff`, { token: null }),
-          apiFetch<TournamentAnnouncementOut[]>(`/api/tournaments/${tournamentId}/announcements`, {
-            token: null,
-          }),
+        const [d, regs, ms, lb, stList, annList, teams, accs] = await Promise.all([
+          apiFetchCached<TournamentDetailOut>(dPath, {}, ttl),
+          apiFetchCached<RegistrationOut[]>(rPath, {}, ttl),
+          apiFetchCached<MatchOut[]>(mPath, {}, ttl),
+          apiFetchCached<LeaderboardRow[]>(lbPath, {}, ttl),
+          apiFetchCached<TournamentStaffOut[]>(stPath, { token: null }, ttl),
+          apiFetchCached<TournamentAnnouncementOut[]>(annPath, { token: null }, ttl),
+          user
+            ? apiFetchCached<TeamOut[]>("/api/teams?mine=true", {}, ttl)
+            : Promise.resolve([] as TeamOut[]),
+          user
+            ? apiFetchCached<UserGameAccountOut[]>(`/api/users/${user.id}/game-accounts`, { token: null }, silent ? 0 : 30_000)
+            : Promise.resolve([] as UserGameAccountOut[]),
         ]);
         setDetail(d);
         setRegistrations(regs);
@@ -189,10 +216,6 @@ export default function TournamentDetailPage() {
         setStaff(stList);
         setAnnouncements(annList);
         if (user) {
-          const [teams, accs] = await Promise.all([
-            apiFetch<TeamOut[]>("/api/teams?mine=true"),
-            apiFetch<UserGameAccountOut[]>(`/api/users/${user.id}/game-accounts`, { token: null }),
-          ]);
           setMyTeams(teams.filter((t) => t.game_id === d.game_id && t.leader_id === user.id));
           const matchedAcc = accs.find((a) => a.game_id === d.game_id);
           if (matchedAcc) {
@@ -202,7 +225,7 @@ export default function TournamentDetailPage() {
           setMyTeams([]);
         }
       } catch (err) {
-        if (!silent) {
+        if (!silent && !cachedD) {
           setError(err instanceof ApiError ? err.message : "Gagal memuat detail turnamen.");
         }
       } finally {

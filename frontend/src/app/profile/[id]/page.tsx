@@ -239,10 +239,10 @@ export default function UserProfilePage() {
     if (cachedAccs) setGameAccounts(cachedAccs);
     try {
       const [p, h, gList, accs] = await Promise.all([
-        apiFetchCached<UserProfileOut>(profPath, {}, 0),
-        apiFetchCached<UserHistoryOut>(histPath, {}, 0),
+        apiFetchCached<UserProfileOut>(profPath, {}, 15_000),
+        apiFetchCached<UserHistoryOut>(histPath, {}, 15_000),
         apiFetchCached<GameOut[]>("/api/games", { token: null }, 300_000),
-        apiFetchCached<UserGameAccountOut[]>(accsPath, {}, 0),
+        apiFetchCached<UserGameAccountOut[]>(accsPath, {}, 30_000),
       ]);
       setProfile(p);
       setHistory(h);

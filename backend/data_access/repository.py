@@ -43,6 +43,13 @@ class TournamentRepository:
     def get_tournament(self, tournament_id: int):
         return self.db.get(Tournament, tournament_id)
 
+    def get_tournaments_by_ids(self, tournament_ids: set[int] | list[int]) -> dict[int, Tournament]:
+        ids = list(set(tournament_ids))
+        if not ids:
+            return {}
+        rows = self.db.scalars(select(Tournament).where(Tournament.id.in_(ids))).all()
+        return {t.id: t for t in rows}
+
     def get_tournament_for_update(self, tournament_id: int):
         bind = self.db.get_bind()
         if bind is not None and bind.dialect.name == "postgresql":
@@ -60,7 +67,7 @@ class TournamentRepository:
         viewer_id: int | None = None,
         see_all: bool = True,
     ) -> list[Tournament]:
-        stmt = select(Tournament)
+        stmt = select(Tournament).options(joinedload(Tournament.organizer))
         if not see_all:
             visible = [
                 and_(Tournament.status.not_in(("draft", "cancelled")), Tournament.is_private.is_(False))
@@ -125,6 +132,30 @@ class TournamentRepository:
             Registration.approval_status == "approved",
         )
         return self.db.scalar(stmt) or 0
+
+    def count_approved_registrations_for_tournaments(
+        self, tournament_ids: set[int] | list[int]
+    ) -> dict[int, int]:
+        ids = list(set(tournament_ids))
+        if not ids:
+            return {}
+        stmt = (
+            select(Registration.tournament_id, func.count())
+            .where(
+                Registration.tournament_id.in_(ids),
+                Registration.approval_status == "approved",
+            )
+            .group_by(Registration.tournament_id)
+        )
+        return {tid: cnt for tid, cnt in self.db.execute(stmt).all()}
+
+    def list_user_joined_tournament_ids(self, user_id: int) -> list[int]:
+        team_ids = self.list_user_team_ids(user_id)
+        cond = Registration.user_id == user_id
+        if team_ids:
+            cond = or_(cond, Registration.team_id.in_(team_ids))
+        stmt = select(Registration.tournament_id).where(cond).distinct()
+        return list(self.db.scalars(stmt).all())
 
     def find_next_waitlisted_registration(self, tournament_id: int) -> Registration | None:
         stmt = (

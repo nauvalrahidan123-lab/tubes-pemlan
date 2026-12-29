@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
+from starlette.background import BackgroundTask, BackgroundTasks
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
@@ -20,6 +21,7 @@ from business_logic.anti_abuse import AntiAbusePolicy, ChatSpamStrikeTracker, de
 from business_logic.audit_service import AuditService
 from business_logic.dashboard_service import DashboardService
 from business_logic.rate_limiter import IRateLimiter, NullRateLimiter, SlidingWindowRateLimiter
+from business_logic.read_cache import TTLCache
 from data_access.audit_repository import AuditLogRepository
 from data_access.stats_repository import StatsRepository
 from database import SessionLocal
@@ -90,7 +92,8 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
                rate_limiter: IRateLimiter | None = None,
                strict_guards: bool | None = None,
                app_env: str | None = None,
-               uploads_dir: Path | None = None) -> FastAPI:
+               uploads_dir: Path | None = None,
+               read_cache_enabled: bool | None = None) -> FastAPI:
     env_name = (app_env or os.getenv("APP_ENV", "development")).strip().lower()
     is_prod = env_name in ("prod", "production")
 
@@ -136,6 +139,13 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
         strict_guards=default_strict_guards() if strict_guards is None else strict_guards
     )
     app.state.chat_strikes = ChatSpamStrikeTracker()
+    cache_enabled = (
+        os.getenv("READ_CACHE_ENABLED", "true").lower() not in ("0", "false", "no")
+        if read_cache_enabled is None
+        else read_cache_enabled
+    )
+    app.state.read_cache = TTLCache(max_entries=512, enabled=cache_enabled)
+    app.state.auth_cache = TTLCache(max_entries=1024, enabled=cache_enabled)
 
     origins = [
         o.strip().rstrip("/")
@@ -200,6 +210,15 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
         else:
             response = await call_next(request)
 
+        if (
+            request.method in _MUTATION_METHODS
+            and path.startswith("/api")
+            and response.status_code < 400
+        ):
+            app.state.read_cache.clear()
+            if path.startswith("/api/auth/") or path.startswith("/api/admin/users"):
+                app.state.auth_cache.clear()
+
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -249,7 +268,11 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
             or response.status_code >= 400
             or hasattr(request.state, "action")
         )
-        await run_in_threadpool(
+        if not should_persist:
+            app.state.tracker.record_log(LogEntry(ip, path, response.status_code))
+            return response
+
+        audit_task = BackgroundTask(
             _record_audit,
             app,
             ip,
@@ -258,8 +281,17 @@ def create_app(session_factory=SessionLocal, evaluator=None, fallback_evaluator=
             action(),
             getattr(request.state, "user_id", None),
             getattr(request.state, "audit_details", None),
-            should_persist,
+            True,
         )
+        if response.background is None:
+            response.background = audit_task
+        elif isinstance(response.background, BackgroundTasks):
+            response.background.tasks.append(audit_task)
+        else:
+            tasks = BackgroundTasks()
+            tasks.tasks.append(response.background)
+            tasks.tasks.append(audit_task)
+            response.background = tasks
         return response
 
     register_exception_handlers(app)

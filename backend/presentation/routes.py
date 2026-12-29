@@ -244,12 +244,19 @@ def get_ws_token(request: Request, user: User = Depends(get_current_user)):
 
 
 @router.get("/auth/session", tags=["Auth"])
-def get_session_status(user: User | None = Depends(get_optional_current_user),
+def get_session_status(request: Request,
+                       user: User | None = Depends(get_optional_current_user),
                        svc: SocialService = Depends(get_social_service)):
     if user is None:
         return {"authenticated": False, "user": None}
+    cache = _read_cache(request)
+    key = ("auth_session", user.id)
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
     prof = svc.social_repo.get_profile(user.id)
-    return {
+    data = {
         "authenticated": True,
         "user": {
             "id": user.id,
@@ -261,13 +268,23 @@ def get_session_status(user: User | None = Depends(get_optional_current_user),
             "avatar_url": prof.avatar_url if prof is not None else None,
         },
     }
+    if cache is not None:
+        cache.set(key, data, 10.0)
+    return data
 
 
 @router.get("/auth/me", response_model=UserOut, tags=["Auth"])
-def me(user: User = Depends(get_current_user),
+def me(request: Request,
+       user: User = Depends(get_current_user),
        svc: SocialService = Depends(get_social_service)):
+    cache = _read_cache(request)
+    key = ("auth_me", user.id)
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
     prof = svc.social_repo.get_profile(user.id)
-    return {
+    data = {
         "id": user.id,
         "username": user.username,
         "email": user.email,
@@ -276,6 +293,9 @@ def me(user: User = Depends(get_current_user),
         "email_verified": bool(getattr(user, "email_verified", False)),
         "avatar_url": prof.avatar_url if prof is not None else None,
     }
+    if cache is not None:
+        cache.set(key, data, 10.0)
+    return data
 
 
 @router.post("/auth/email/request-verification", response_model=EmailVerificationRequestOut, tags=["Auth"])
@@ -1140,10 +1160,20 @@ def send_chat(match_id: int, body: ChatCreate, request: Request, response: Respo
 
 
 @router.get("/chat/rooms", response_model=list[ChatRoomOut], tags=["Chat"])
-def list_chat_rooms(room_type: Literal["match", "tournament", "team"] | None = Query(default=None),
+def list_chat_rooms(request: Request,
+                    room_type: Literal["match", "tournament", "team"] | None = Query(default=None),
                     user: User = Depends(get_current_user),
                     svc: ChatService = Depends(get_chat_service)):
-    return svc.list_rooms(user.id, room_type=room_type)
+    cache = _read_cache(request)
+    key = ("chat_rooms", user.id, room_type)
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    data = svc.list_rooms(user.id, room_type=room_type)
+    if cache is not None:
+        cache.set(key, data, 15.0)
+    return data
 
 
 @router.post("/chat/rooms", response_model=ChatRoomOut, tags=["Chat"])
@@ -1200,9 +1230,19 @@ def search_chat_messages(q: str = Query("", max_length=100),
 
 @router.get("/chat/rooms/{room_id}/members", tags=["Chat"])
 def get_room_members(room_id: int,
+                     request: Request,
                      user: User = Depends(get_current_user),
                      svc: ChatService = Depends(get_chat_service)):
-    return svc.list_room_members(room_id, user.id)
+    cache = _read_cache(request)
+    key = ("chat_room_members", room_id, user.id)
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    data = svc.list_room_members(room_id, user.id)
+    if cache is not None:
+        cache.set(key, data, 30.0)
+    return data
 
 
 @router.get("/chat/rooms/{room_id}/messages", response_model=list[ChatMessageOut], tags=["Chat"])
@@ -1276,11 +1316,22 @@ def unmute_room_user(
 
 # ================= NOTIFICATIONS =================
 @router.get("/notifications", response_model=list[NotificationOut], tags=["Notifications"])
-def list_notifications(unread_only: bool = Query(default=False),
+def list_notifications(request: Request,
+                       unread_only: bool = Query(default=False),
                        limit: int = Query(50, ge=1, le=200),
                        user: User = Depends(get_current_user),
                        svc: NotificationService = Depends(get_notification_service)):
-    return svc.list_notifications(user.id, unread_only=unread_only, limit=limit)
+    cache = _read_cache(request)
+    key = ("notifications", user.id, unread_only, limit)
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    rows = svc.list_notifications(user.id, unread_only=unread_only, limit=limit)
+    data = [NotificationOut.model_validate(n).model_dump() for n in rows]
+    if cache is not None:
+        cache.set(key, data, 10.0)
+    return data
 
 
 @router.patch("/notifications/read-all", response_model=NotificationReadAllOut, tags=["Notifications"])
@@ -1358,9 +1409,20 @@ def join_team_by_code(body: TeamJoinByCodeRequest, request: Request,
 
 
 @router.get("/teams/invitations/mine", response_model=list[TeamOut], tags=["Teams"])
-def my_team_invitations(user: User = Depends(get_current_user),
+def my_team_invitations(request: Request,
+                        user: User = Depends(get_current_user),
                         svc: TeamService = Depends(get_team_service)):
-    return svc.my_invitations(user.id)
+    cache = _read_cache(request)
+    key = ("team_invitations_mine", user.id)
+    if cache is not None:
+        hit, value = cache.get(key)
+        if hit:
+            return value
+    rows = svc.my_invitations(user.id)
+    data = [TeamOut.model_validate(t).model_dump() for t in rows]
+    if cache is not None:
+        cache.set(key, data, 15.0)
+    return data
 
 
 @router.get("/teams/{team_id}", response_model=TeamDetailOut, tags=["Teams"])

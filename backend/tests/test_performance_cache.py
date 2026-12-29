@@ -4,13 +4,14 @@ import time
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
+from sqlalchemy.exc import DisconnectionError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import models  # noqa: F401
 from ai_evaluator.mock_evaluator import MockAIEvaluator
 from business_logic.read_cache import TTLCache
-from database import Base
+from database import Base, attach_idle_pre_ping
 from main import create_app
 from models import User
 from realtime.publisher import InMemoryPublisher
@@ -268,3 +269,147 @@ def test_my_joined_ids_and_bounded_history_queries():
         assert len(r_hist.json()["tournaments"]) == 6
         assert len(r_hist.json()["matches"]) == 5
         assert c_hist.count <= 15, f"Expected <= 15 SQL queries, got {c_hist.count}"
+
+
+def test_attach_idle_pre_ping_behavior(monkeypatch):
+    import database
+
+    ping_calls = {"count": 0, "result": True}
+
+    class FakeDialect:
+        def do_ping(self, _conn):
+            ping_calls["count"] += 1
+            if isinstance(ping_calls["result"], Exception):
+                raise ping_calls["result"]
+            return ping_calls["result"]
+
+    class FakeEngine:
+        dialect = FakeDialect()
+
+    listeners = {}
+
+    def fake_listens_for(_target, name):
+        def decorator(fn):
+            listeners[name] = fn
+            return fn
+        return decorator
+
+    monkeypatch.setattr(database.event, "listens_for", fake_listens_for)
+    attach_idle_pre_ping(FakeEngine(), idle_seconds=45.0)
+
+    class FakeRecord:
+        def __init__(self):
+            self.info = {}
+
+    rec = FakeRecord()
+    # Checkin records timestamp
+    listeners["checkin"](object(), rec)
+    # Fresh checkout skips ping
+    listeners["checkout"](object(), rec, object())
+    assert ping_calls["count"] == 0
+
+    # Idle checkout calls ping and succeeds when True
+    rec.info["last_used"] = time.monotonic() - 60.0
+    listeners["checkout"](object(), rec, object())
+    assert ping_calls["count"] == 1
+
+    # Idle checkout raises DisconnectionError when ping returns False
+    ping_calls["result"] = False
+    rec.info["last_used"] = time.monotonic() - 60.0
+    try:
+        listeners["checkout"](object(), rec, object())
+        raise AssertionError("Expected DisconnectionError when do_ping returns False")
+    except DisconnectionError:
+        pass
+
+    # Idle checkout raises DisconnectionError when ping raises
+    ping_calls["result"] = RuntimeError("broken pipe")
+    rec.info["last_used"] = time.monotonic() - 60.0
+    try:
+        listeners["checkout"](object(), rec, object())
+        raise AssertionError("Expected DisconnectionError when do_ping raises")
+    except DisconnectionError:
+        pass
+
+
+def test_chat_rooms_and_notifications_zero_sql_on_hit_and_invalidate():
+    client, sf, engine = build_env()
+    with client:
+        u1 = seed_user(client, sf, "hot_u1")
+        u2 = seed_user(client, sf, "hot_u2")
+
+        # Create a post so u2 can trigger a notification to u1
+        post = client.post(
+            "/api/posts",
+            json={"content": "Ping cache test"},
+            headers=u1["headers"],
+        ).json()
+        assert client.post(
+            f"/api/posts/{post['id']}/like",
+            headers=u2["headers"],
+        ).status_code == 201
+
+        # Warm and verify /api/notifications executes 0 SQL on second call
+        r_n1 = client.get("/api/notifications", headers=u1["headers"])
+        assert r_n1.status_code == 200
+        assert len(r_n1.json()) == 1
+        assert r_n1.json()[0]["is_read"] is False
+
+        with SqlCounter(engine) as c_n:
+            r_n2 = client.get("/api/notifications", headers=u1["headers"])
+        assert r_n2.status_code == 200
+        assert c_n.count == 0
+        assert r_n2.json() == r_n1.json()
+
+        # Marking read immediately invalidates cache
+        nid = r_n1.json()[0]["id"]
+        assert client.patch(
+            f"/api/notifications/{nid}/read", headers=u1["headers"]
+        ).status_code == 200
+        r_n3 = client.get("/api/notifications", headers=u1["headers"])
+        assert r_n3.status_code == 200
+        assert r_n3.json()[0]["is_read"] is True
+
+        # Create team so u1 has a chat room
+        game = client.post(
+            "/api/games",
+            json={
+                "name": "ChatCacheGame",
+                "participant_type": "team",
+                "team_size": 2,
+                "min_accounts": 1,
+                "scoring_type": "win_loss",
+            },
+            headers=u1["headers"],
+        ).json()
+        team = client.post(
+            "/api/teams",
+            json={"name": "CacheSquad", "tag": "CSQ", "game_id": game["id"]},
+            headers=u1["headers"],
+        ).json()
+        room = client.post(
+            "/api/chat/rooms",
+            json={"room_type": "team", "team_id": team["id"]},
+            headers=u1["headers"],
+        ).json()
+
+        r_c1 = client.get("/api/chat/rooms", headers=u1["headers"])
+        assert r_c1.status_code == 200
+        assert len(r_c1.json()) == 1
+
+        with SqlCounter(engine) as c_c:
+            r_c2 = client.get("/api/chat/rooms", headers=u1["headers"])
+        assert r_c2.status_code == 200
+        assert c_c.count == 0
+
+        # Sending a chat message invalidates /api/chat/rooms cache immediately
+        assert client.post(
+            f"/api/chat/rooms/{room['id']}/messages",
+            json={"content": "Halo tim!"},
+            headers=u1["headers"],
+        ).status_code == 201
+        with SqlCounter(engine) as c_c3:
+            r_c3 = client.get("/api/chat/rooms", headers=u1["headers"])
+        assert r_c3.status_code == 200
+        assert len(r_c3.json()) == 1
+        assert c_c3.count >= 1

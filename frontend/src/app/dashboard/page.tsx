@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { RefreshCw, Search, X } from "lucide-react";
+import { Filter, RefreshCw, Search, X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type {
@@ -12,6 +12,7 @@ import type {
   UserOut,
 } from "@/lib/types";
 import { ConfirmDialog, type Confirmation } from "@/components/ConfirmDialog";
+import { FilterDropdown } from "@/components/FilterDropdown";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Toast } from "@/components/Toast";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -300,17 +301,21 @@ export default function DashboardPage() {
                 <RefreshCw className="h-3 w-3" />
                 Segarkan
               </button>
-              <select
-                aria-label="Filter status laporan"
+              <FilterDropdown
+                ariaLabel="Filter status laporan"
+                title="Status Laporan"
                 value={reportFilter}
-                onChange={(e) => setReportFilter(e.target.value)}
-                className="input-field w-auto py-1 text-xs"
-              >
-                <option value="open">Open</option>
-                <option value="resolved">Selesai</option>
-                <option value="dismissed">Ditolak</option>
-                <option value="all">Semua</option>
-              </select>
+                onChange={setReportFilter}
+                icon={<Filter className="h-3.5 w-3.5" aria-hidden="true" />}
+                compact
+                isActive={reportFilter !== "open"}
+                options={[
+                  { value: "open", label: "Open" },
+                  { value: "resolved", label: "Selesai" },
+                  { value: "dismissed", label: "Ditolak" },
+                  { value: "all", label: "Semua" },
+                ]}
+              />
             </div>
           </div>
           {reports.length === 0 ? (

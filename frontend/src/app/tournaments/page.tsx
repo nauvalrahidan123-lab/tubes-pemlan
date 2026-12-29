@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Calendar, ChevronDown, Gamepad2, Lock, Plus, Search, SlidersHorizontal, Trophy, X } from "lucide-react";
+import { ArrowRight, Calendar, Gamepad2, Lock, Plus, Search, SlidersHorizontal, Trophy, X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDateOnly, formatTournamentFormat, getGameTheme } from "@/lib/format";
 import type { GameOut, TournamentOut, UserHistoryOut } from "@/lib/types";
+import { FilterDropdown } from "@/components/FilterDropdown";
 import { GameBadge } from "@/components/GameBadge";
 import { SpotlightCard } from "@/components/SpotlightCard";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -205,7 +206,7 @@ export default function TournamentsPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-14 sm:pb-0">
       {/* Top Bar: Search + Icon-only filters on mobile (Full dropdowns on sm+) */}
       <div className="space-y-2.5">
         <div className="flex flex-nowrap items-center gap-2">
@@ -234,101 +235,44 @@ export default function TournamentsPage() {
             ) : null}
           </div>
 
-          {/* Mobile: Icon-only Game Filter with native select overlay */}
-          <div
-            title="Filter game"
-            className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors sm:hidden ${
-              gameFilter !== "all"
-                ? "border-[#818CF8]/50 bg-[#818CF8]/15 text-[#C7D2FE]"
-                : "border-white/[0.1] bg-white/[0.03] text-[#CBD2DC]"
-            }`}
-          >
-            <Gamepad2 className="h-4 w-4" aria-hidden="true" />
-            <select
-              aria-label="Filter game"
-              value={gameFilter}
-              onChange={(e) => setGameFilter(e.target.value)}
-              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-            >
-              <option value="all">Semua Game</option>
-              {games.map((g) => (
-                <option key={g.id} value={String(g.id)}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Game Filter (Custom Popover / Mobile Bottom Sheet) */}
+          <FilterDropdown
+            ariaLabel="Filter game"
+            title="Filter Game"
+            value={gameFilter}
+            onChange={setGameFilter}
+            icon={<Gamepad2 className="h-4 w-4" aria-hidden="true" />}
+            iconOnlyMobile
+            searchable
+            isActive={gameFilter !== "all"}
+            className="sm:w-44 md:w-48"
+            options={[
+              { value: "all", label: "Semua Game" },
+              ...games.map((g) => ({
+                value: String(g.id),
+                label: g.name,
+                gameLogoName: g.name,
+              })),
+            ]}
+          />
 
-          {/* Desktop: Full Game Filter dropdown */}
-          <div className="relative hidden shrink-0 sm:block sm:w-44 md:w-48">
-            <Gamepad2
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#CBD2DC]"
-              aria-hidden="true"
-            />
-            <select
-              aria-label="Filter game"
-              value={gameFilter}
-              onChange={(e) => setGameFilter(e.target.value)}
-              className="input-field h-10 w-full cursor-pointer appearance-none rounded-xl pl-9 pr-8 text-xs font-medium"
-            >
-              <option value="all">Semua Game</option>
-              {games.map((g) => (
-                <option key={g.id} value={String(g.id)}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown
-              className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
-              aria-hidden="true"
-            />
-          </div>
-
-          {/* Mobile: Icon-only Sort with native select overlay */}
-          <div
-            title="Urutkan turnamen"
-            className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors sm:hidden ${
-              sortBy !== "newest"
-                ? "border-[#818CF8]/50 bg-[#818CF8]/15 text-[#C7D2FE]"
-                : "border-white/[0.1] bg-white/[0.03] text-[#CBD2DC]"
-            }`}
-          >
-            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-            <select
-              aria-label="Urutkan turnamen"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-            >
-              <option value="newest">Terbaru</option>
-              <option value="schedule">Jadwal Terdekat</option>
-              <option value="slots">Slot Terbanyak</option>
-              <option value="name">Nama (A-Z)</option>
-            </select>
-          </div>
-
-          {/* Desktop: Full Sort dropdown */}
-          <div className="relative hidden shrink-0 sm:block sm:w-44 md:w-52">
-            <SlidersHorizontal
-              className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#CBD2DC]"
-              aria-hidden="true"
-            />
-            <select
-              aria-label="Urutkan turnamen"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="input-field h-10 w-full cursor-pointer appearance-none rounded-xl pl-9 pr-8 text-xs font-medium"
-            >
-              <option value="newest">Urutkan: Terbaru</option>
-              <option value="schedule">Urutkan: Jadwal Terdekat</option>
-              <option value="slots">Urutkan: Slot Terbanyak</option>
-              <option value="name">Urutkan: Nama (A-Z)</option>
-            </select>
-            <ChevronDown
-              className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9FA8]"
-              aria-hidden="true"
-            />
-          </div>
+          {/* Sort Filter (Custom Popover / Mobile Bottom Sheet) */}
+          <FilterDropdown
+            ariaLabel="Urutkan turnamen"
+            title="Urutkan Turnamen"
+            value={sortBy}
+            onChange={(val) => setSortBy(val as SortOption)}
+            icon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
+            iconOnlyMobile
+            isActive={sortBy !== "newest"}
+            className="sm:w-44 md:w-52"
+            options={[
+              { value: "newest", label: "Terbaru" },
+              { value: "schedule", label: "Jadwal Terdekat" },
+              { value: "slots", label: "Slot Terbanyak" },
+              { value: "name", label: "Nama (A-Z)" },
+            ]}
+          />
         </div>
 
         {/* Status Filter Pills (full width on mobile) + Desktop CTA */}
@@ -478,9 +422,10 @@ export default function TournamentsPage() {
           href="/tournaments/new"
           aria-label="Buat Turnamen"
           title="Buat Turnamen"
-          className="btn-primary fixed bottom-5 right-5 z-40 flex h-12 w-12 items-center justify-center rounded-full p-0 shadow-[0_12px_28px_-6px_rgba(99,102,241,0.55)] sm:hidden"
+          className="btn-primary fixed bottom-5 right-5 z-40 inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-semibold shadow-[0_12px_28px_-6px_rgba(99,102,241,0.55)] sm:hidden"
         >
-          <Plus className="h-5 w-5" />
+          <Plus className="h-4 w-4" />
+          <span>Buat</span>
         </Link>
       ) : null}
     </div>

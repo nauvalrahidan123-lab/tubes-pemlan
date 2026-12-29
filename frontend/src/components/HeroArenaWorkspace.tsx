@@ -3,9 +3,10 @@
 import { useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, ChevronDown, Gamepad2, MessageCircle, Search, Trophy, X } from "lucide-react";
+import { ArrowRight, Gamepad2, MessageCircle, Search, Trophy, X } from "lucide-react";
 import { formatDateOnly, formatTournamentFormat, getGameTheme } from "@/lib/format";
 import type { GameOut, LeaderboardRow, PostOut, TournamentOut } from "@/lib/types";
+import { FilterDropdown } from "./FilterDropdown";
 import { GameBadge } from "./GameBadge";
 import { StatusBadge } from "./StatusBadge";
 import { UserAvatar } from "./UserAvatar";
@@ -130,29 +131,25 @@ export function HeroArenaWorkspace({
               </button>
             ) : null}
           </div>
-          <div className="relative w-[132px] shrink-0 sm:w-48">
-            <Gamepad2
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#CBD2DC]"
-              aria-hidden="true"
-            />
-            <select
-              aria-label="Filter game"
-              value={gameFilter}
-              onChange={(e) => setGameFilter(e.target.value)}
-              className="input-field h-9 w-full cursor-pointer appearance-none pl-7 pr-6 text-[11px] font-medium sm:h-10 sm:pl-9 sm:pr-8 sm:text-xs"
-            >
-              <option value="all">Semua Game</option>
-              {games.map((g) => (
-                <option key={g.id} value={String(g.id)}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown
-              className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-[#9A9FA8]"
-              aria-hidden="true"
-            />
-          </div>
+          <FilterDropdown
+            ariaLabel="Filter game"
+            title="Filter Game"
+            value={gameFilter}
+            onChange={setGameFilter}
+            icon={<Gamepad2 className="h-4 w-4" aria-hidden="true" />}
+            iconOnlyMobile
+            searchable
+            isActive={gameFilter !== "all"}
+            className="sm:w-48"
+            options={[
+              { value: "all", label: "Semua Game" },
+              ...games.map((g) => ({
+                value: String(g.id),
+                label: g.name,
+                gameLogoName: g.name,
+              })),
+            ]}
+          />
         </div>
 
         {/* Tournament List */}

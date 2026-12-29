@@ -777,23 +777,30 @@ export default function TournamentDetailPage() {
           />
         ) : null}
 
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <GameBadge name={detail.game.name} size="lg" />
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl font-semibold tracking-tight text-[#F4F6F8]">
+        <div className="relative flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+          <div className="flex min-w-0 items-start gap-3 sm:gap-4">
+            <span className="shrink-0 sm:hidden">
+              <GameBadge name={detail.game.name} size="md" />
+            </span>
+            <span className="hidden shrink-0 sm:inline-flex">
+              <GameBadge name={detail.game.name} size="lg" />
+            </span>
+            <div className="min-w-0 flex-1 space-y-1 sm:space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 pr-10 sm:gap-2.5 sm:pr-0">
+                <h1 className="text-base font-semibold leading-tight tracking-tight text-[#F4F6F8] sm:text-2xl sm:leading-snug">
                   {detail.name}
                 </h1>
-                <StatusBadge status={detail.status} />
+                <span className="hidden sm:inline-flex">
+                  <StatusBadge status={detail.status} />
+                </span>
                 {detail.is_private ? (
-                  <span className="inline-flex items-center gap-1 rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#FDE68A]">
+                  <span className="inline-flex items-center gap-1 rounded border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#FDE68A]">
                     <Lock className="h-3 w-3" />
                     Privat
                   </span>
                 ) : null}
                 {detail.my_staff_role ? (
-                  <span className="rounded border border-[#60A5FA]/30 bg-[#60A5FA]/10 px-2 py-0.5 font-mono text-[10px] uppercase text-[#BFDBFE]">
+                  <span className="rounded border border-[#60A5FA]/30 bg-[#60A5FA]/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#BFDBFE]">
                     Staf: {detail.my_staff_role}
                   </span>
                 ) : null}
@@ -818,46 +825,48 @@ export default function TournamentDetailPage() {
                   </button>
                 </div>
               ) : null}
-              {detail.organizer_name ? (
-                <div className="text-xs text-[#9A9FA8]">
-                  Diselenggarakan oleh{" "}
-                  <Link
-                    href={`/profile/${detail.organizer_id}`}
-                    className="font-semibold text-[#F4F6F8] hover:underline"
-                  >
-                    {detail.organizer_name}
-                  </Link>
-                </div>
-              ) : null}
-              <div className="flex flex-wrap items-center gap-2 text-xs text-[#9A9FA8]">
-                <span>{detail.game.name}</span>
-                <span className="text-[#636A75]">·</span>
-                <span className="font-mono">{formatTournamentFormat(detail.format)}</span>
+              <div className="flex flex-nowrap items-center gap-2 overflow-hidden whitespace-nowrap text-[11px] text-[#9A9FA8] sm:text-xs">
+                <span className="shrink-0 sm:hidden">
+                  <StatusBadge status={detail.status} />
+                </span>
+                {detail.organizer_name ? (
+                  <span className="hidden truncate sm:inline">
+                    Oleh{" "}
+                    <Link
+                      href={`/profile/${detail.organizer_id}`}
+                      className="font-semibold text-[#F4F6F8] hover:underline"
+                    >
+                      {detail.organizer_name}
+                    </Link>
+                  </span>
+                ) : null}
+                {detail.organizer_name ? (
+                  <span className="hidden text-[#636A75] sm:inline">·</span>
+                ) : null}
+                <span className="min-w-0 truncate">
+                  {detail.game.name}
+                  <span className="hidden sm:inline">
+                    <span className="mx-1.5 text-[#636A75]">·</span>
+                    <span className="font-mono">{formatTournamentFormat(detail.format)}</span>
+                  </span>
+                </span>
               </div>
-              {detail.start_at || detail.registration_close_at ? (
-                <div className="flex flex-wrap items-center gap-3 pt-0.5 font-mono text-[11px] text-[#9A9FA8]">
-                  {detail.start_at ? (
-                    <span className="inline-flex items-center gap-1">
-                      <Calendar className="h-3 w-3 text-[#636A75]" />
-                      Mulai: {formatDateOnly(detail.start_at)}
-                    </span>
-                  ) : null}
-                  {detail.registration_close_at ? (
-                    <span>Tutup Daftar: {formatDateOnly(detail.registration_close_at)}</span>
-                  ) : null}
-                </div>
-              ) : null}
+              <div className="truncate font-mono text-[11px] text-[#9A9FA8] sm:hidden">
+                {formatTournamentFormat(detail.format)}
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
+              title="Salin Link"
+              aria-label="Salin Link"
               onClick={handleCopyShareLink}
-              className="btn-secondary h-8 px-3 text-xs"
+              className="btn-secondary absolute right-0 top-0 inline-flex h-8 w-8 items-center justify-center rounded-full p-0 text-xs sm:static sm:w-auto sm:rounded-md sm:px-3"
             >
               <Link2 className="h-3.5 w-3.5" />
-              Salin Link
+              <span className="hidden sm:inline">Salin Link</span>
             </button>
             {primary ? (
               <button
@@ -882,8 +891,8 @@ export default function TournamentDetailPage() {
                 }}
                 className={
                   primary.cancelRegister
-                    ? "btn-secondary h-8 px-4 text-xs text-[#FF858F] hover:border-[#FF4655]/40"
-                    : "btn-primary h-8 px-4 text-xs disabled:opacity-60"
+                    ? "btn-secondary h-8 w-full px-4 text-xs text-[#FF858F] hover:border-[#FF4655]/40 sm:w-auto"
+                    : "btn-primary h-8 w-full px-4 text-xs disabled:opacity-60 sm:w-auto"
                 }
               >
                 {primary.label}
@@ -893,7 +902,7 @@ export default function TournamentDetailPage() {
         </div>
 
         {/* Participant Slot Bar */}
-        <div className="mt-5 space-y-1.5">
+        <div className="mt-3.5 space-y-1.5 sm:mt-5">
           <div className="flex items-center justify-between font-mono text-[11px] text-[#636A75]">
             <span>Peserta Terdaftar</span>
             <span className="tabular-nums text-[#9A9FA8]">
@@ -2262,9 +2271,20 @@ export default function TournamentDetailPage() {
             <p className="whitespace-pre-line text-sm leading-relaxed text-[#9A9FA8]">
               {detail.description || "Turnamen esports kompetitif BattleHub."}
             </p>
-            <div className="border-t border-white/[0.06] pt-3 font-mono text-xs text-[#9A9FA8]">
+            <div className="space-y-1 border-t border-white/[0.06] pt-3 font-mono text-xs text-[#9A9FA8]">
+              {detail.organizer_name ? (
+                <div>
+                  Penyelenggara:{" "}
+                  <Link
+                    href={`/profile/${detail.organizer_id}`}
+                    className="font-sans font-semibold text-[#F4F6F8] hover:underline"
+                  >
+                    {detail.organizer_name}
+                  </Link>
+                </div>
+              ) : null}
               <div>Mulai: {detail.start_at ? formatDateOnly(detail.start_at) : "TBA"}</div>
-              <div className="mt-1">
+              <div>
                 Tutup Pendaftaran:{" "}
                 {detail.registration_close_at
                   ? formatDateOnly(detail.registration_close_at)
